@@ -5,7 +5,7 @@ mod profile;
 use pyo3::{prelude::*, types::PyDict};
 use url::Url;
 
-fn destination(input: &str) -> Option<Url> {
+fn destination(input: &str, provider: &str) -> Option<Url> {
     let s = input.trim();
     if s.is_empty() {
         return None;
@@ -30,7 +30,12 @@ fn destination(input: &str) -> Option<Url> {
     if s.contains("://") || s.starts_with("javascript:") || s.starts_with("data:") {
         return None;
     }
-    Some(Url::parse_with_params("https://duckduckgo.com/", [("q", s)]).unwrap())
+    let base = match provider {
+        "DuckDuckGo" => "https://duckduckgo.com/",
+        "Bing" => "https://www.bing.com/search",
+        _ => "https://www.google.com/search",
+    };
+    Some(Url::parse_with_params(base, [("q", s)]).unwrap())
 }
 
 #[pyfunction]
@@ -42,6 +47,8 @@ fn action(ui: &Bound<'_, PyAny>, command: &str, index: i32) -> PyResult<()> {
         "new" => {
             let page = ui.call_method0("make_page")?;
             tabs.call_method1("addTab", (&page, "Новая вкладка"))?;
+            ui.getattr("strip")?
+                .call_method1("addTab", (ui.getattr("new_title")?,))?;
             tabs.call_method1("setCurrentWidget", (&page,))?;
             address.call_method0("setFocus")?;
         }
@@ -54,6 +61,9 @@ fn action(ui: &Bound<'_, PyAny>, command: &str, index: i32) -> PyResult<()> {
             let page = tabs.call_method1("widget", (i,))?;
             if !page.is_none() {
                 tabs.call_method1("removeTab", (i,))?;
+                ui.getattr("strip")?.call_method1("removeTab", (i,))?;
+                ui.getattr("strip")?
+                    .call_method1("setCurrentIndex", (tabs.call_method0("currentIndex")?,))?;
                 page.call_method0("deleteLater")?;
                 if tabs.call_method0("count")?.extract::<usize>()? == 0 {
                     ui.call_method0("close")?;
@@ -62,7 +72,7 @@ fn action(ui: &Bound<'_, PyAny>, command: &str, index: i32) -> PyResult<()> {
         }
         "go" => {
             let input = address.call_method0("text")?.extract::<String>()?;
-            if let Some(url) = destination(&input) {
+            if let Some(url) = destination(&input, &ui.getattr("provider")?.extract::<String>()?) {
                 let page = current()?;
                 page.call_method1("setUrl", (ui.getattr("url")?.call1((url.as_str(),))?,))?;
                 page.call_method0("setFocus")?;
@@ -112,13 +122,13 @@ fn navigation() {
         ("localhost:9000", "http://localhost:9000/"),
         ("http://example.org/a", "http://example.org/a"),
     ] {
-        assert_eq!(destination(input).unwrap().as_str(), expected);
+        assert_eq!(destination(input, "Google").unwrap().as_str(), expected);
     }
 }
 #[test]
 fn search() {
     assert_eq!(
-        destination("кот & пёс")
+        destination("кот & пёс", "Google")
             .unwrap()
             .query_pairs()
             .next()
@@ -135,6 +145,20 @@ fn reject() {
         "javascript:alert(1)",
         "https://user@example.com",
     ] {
-        assert!(destination(input).is_none());
+        assert!(destination(input, "Google").is_none());
+    }
+}
+
+#[test]
+fn providers() {
+    for (provider, host) in [
+        ("Google", "www.google.com"),
+        ("Bing", "www.bing.com"),
+        ("DuckDuckGo", "duckduckgo.com"),
+    ] {
+        assert_eq!(
+            destination("red fox", provider).unwrap().host_str(),
+            Some(host)
+        );
     }
 }
