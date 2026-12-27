@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
     io::{self, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
+    net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs},
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
@@ -215,6 +215,30 @@ impl Servers {
                 )
             })
             .collect()
+    }
+    /// One TCP handshake to the selected endpoint. DNS lookup is excluded
+    /// from the reported latency. Never send credentials during a ping.
+    fn ping(&self, py: Python<'_>, index: usize) -> PyResult<Option<u64>> {
+        let (_, endpoint) = self
+            .0
+            .get(index)
+            .ok_or_else(|| PyValueError::new_err("Select a server"))?;
+        let host = endpoint.address.clone();
+        let port = endpoint.port;
+        Ok(py.allow_threads(move || {
+            let addresses = (host.as_str(), port).to_socket_addrs().ok()?;
+            let deadline = Instant::now() + Duration::from_secs(5);
+            for address in addresses.take(6) {
+                let remaining = deadline.checked_duration_since(Instant::now())?;
+                let start = Instant::now();
+                if TcpStream::connect_timeout(&address, remaining.min(Duration::from_secs(2)))
+                    .is_ok()
+                {
+                    return Some((start.elapsed().as_millis() as u64).max(1));
+                }
+            }
+            None
+        }))
     }
     fn start(&self, py: Python<'_>, index: usize) -> PyResult<(Tunnel, u16)> {
         let (_, endpoint) = self

@@ -1,6 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod activation;
 mod download;
+mod home;
 mod memory;
 mod network;
 mod preferences;
@@ -10,6 +11,7 @@ mod theme;
 mod toolbar;
 mod vault;
 mod vpn;
+mod vpn_panel;
 mod windows;
 use pyo3::{prelude::*, types::PyDict};
 use url::Url;
@@ -138,6 +140,9 @@ fn main() -> PyResult<()> {
     std::env::set_current_dir(std::env::current_exe()?.parent().unwrap())?;
     Python::with_gil(|py| {
         let globals = PyDict::new(py);
+        globals.set_item("vpn_panel", wrap_pyfunction!(vpn_panel::vpn_panel, py)?)?;
+        globals.set_item("build_home", wrap_pyfunction!(home::build_home, py)?)?;
+        globals.set_item("release_home", wrap_pyfunction!(home::release_home, py)?)?;
         globals.set_item("ClosedTabs", py.get_type::<tabs::ClosedTabs>())?;
         globals.set_item(
             "detach_window",

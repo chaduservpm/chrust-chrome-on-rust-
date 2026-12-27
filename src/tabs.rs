@@ -168,6 +168,9 @@ mod tests {
 pub fn restore_session(ui: &Bound<'_, PyAny>, urls: Vec<String>) -> PyResult<()> {
     let tabs = ui.getattr("tabs")?;
     let strip = ui.getattr("strip")?;
+    if !ui.getattr("sweep")?.call_method0("isActive")?.is_truthy()? {
+        ui.getattr("sweep")?.call_method0("start")?;
+    }
     let mut valid = urls.iter().filter_map(|s| site(s));
     let Some(first) = valid.next() else {
         return Ok(());

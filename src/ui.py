@@ -240,7 +240,9 @@ class Network(QDialog):
             QMessageBox.warning(self,"chrust","Invalid URL" if LANG else "Проверь адрес страницы запуска")
             return
         if self.parent()._engine is not None:self.update_engine()
-        for w in windows:w.configure()
+        for w in windows:
+            w.configure()
+            w.selection(w.tabs.currentIndex())
         self.accept()
     def edit(self,suggest=False):
         if self.sections is None:self.build()
@@ -462,6 +464,7 @@ class Tab(QWidget):
     def reload(self):
         if self.view:self.view.reload()
     def setUrl(self,url):
+        if hasattr(self,"draft"):del self.draft
         if not self.view:self.create_web()
         self.view.setUrl(url)
     def create_web(self):
@@ -503,13 +506,18 @@ class Tab(QWidget):
             self.browser.strip.setTabToolTip(i,("Sleeping" if LANG else "Выгружена из памяти") if asleep else self.title())
     def selected(self,yes):
         self.residency.visible(yes)
-        if not yes:return
+        if not yes:
+            if self.home:release_home(self)
+            return
+        if not self.view and self.pending.isEmpty() and not self.home:
+            build_home(self,SearchBar,bool(LANG))
+            reveal(self.home)
         if not self.view and not self.pending.isEmpty():
             self.setUrl(self.pending)
         if self.view and self.page().lifecycleState()!=QWebEnginePage.LifecycleState.Active:
             self.page().setLifecycleState(QWebEnginePage.LifecycleState.Active)
     def reduce(self,delay):
-        if not self.view:return
+        if not self.view or self.residency.protected:return
         ticket=self.residency.inspect(delay,blocked(self))
         if ticket is None:return
         def checked(clean):
@@ -526,51 +534,12 @@ class Tab(QWidget):
         self.residency=Residency()
         self.pending=pending or QUrl()
         self.view=self.home=None
-        if pending:return
-        self.home = QWidget(self)
-        self.stack.addWidget(self.home)
-        self.home.setObjectName("home")
-        layout = QVBoxLayout(self.home)
-        layout.setContentsMargins(26, 12, 26, 12)
-        layout.addStretch(3)
-        mark = QLabel()
-        mark.setPixmap(QIcon("assets/chrust.ico").pixmap(60,60))
-        mark.setAlignment(Qt.AlignCenter)
-        layout.addWidget(mark)
-        layout.addSpacing(4)
-        self.logo = QLabel()
-        self.logo.setAlignment(Qt.AlignCenter)
-        layout.addWidget(self.logo)
-        layout.addSpacing(22)
-        search = self.search = SearchBar()
-        search.setObjectName("search")
-        search.setMaximumWidth(630)
-        search.setMinimumWidth(280)
-        search.setClearButtonEnabled(True)
-        row = QHBoxLayout()
-        row.addStretch(1)
-        row.addWidget(search, 8)
-        row.addStretch(1)
-        layout.addLayout(row)
-        layout.addSpacing(18)
+    def submit(self):
+        self.browser.address.setText(self.search.text())
+        action(self.browser,"go",-1)
 
-        def submit():
-            self.browser.address.setText(search.text())
-            action(self.browser, "go", -1)
-
-        search.returnPressed.connect(submit)
-        from PySide6.QtWidgets import QGridLayout
-        shortcuts=QWidget()
-        self.links=QGridLayout(shortcuts)
-        self.links.setSpacing(12)
-        layout.addWidget(shortcuts,alignment=Qt.AlignHCenter)
-        if browser.data.session:
-            restore = QPushButton(("Restore session" if LANG else "Открыть прошлый сеанс"))
-            restore.clicked.connect(lambda:self.browser.restore())
-            layout.addWidget(restore, alignment=Qt.AlignCenter)
-        layout.addStretch(5)
-        self.configure(browser)
-        reveal(self.home)
+    def restore_session(self):
+        self.browser.restore()
 
     def shortcuts(self,browser):
         if not self.home:return
@@ -754,7 +723,7 @@ class Browser(QMainWindow):
         self.sweep=QTimer(self)
         self.sweep.setInterval(5000)
         self.sweep.timeout.connect(self.conserve)
-        self.sweep.start()
+
         self.setWindowTitle(("chrust · Private window" if LANG else "chrust · Приватное окно") if private else ("chrust" if LANG else "chrust"))
         self.resize(1160, 780)
         self.tabs = QTabWidget()
@@ -769,6 +738,7 @@ class Browser(QMainWindow):
         self.strip.tabCloseRequested.connect(lambda i: action(self, "close", i))
         self.strip.tabMoved.connect(lambda a,b: self.tabs.tabBar().moveTab(a,b))
         self.tabs.currentChanged.connect(self.strip.setCurrentIndex)
+        self.tabs.tabBar().tabMoved.connect(lambda *_:QTimer.singleShot(0,self.refresh))
         top = QToolBar()
         top.setMovable(False)
         top.setObjectName("strip")
@@ -836,6 +806,9 @@ class Browser(QMainWindow):
         return lambda checked=False:action(self,command,-1)
 
     def selection(self,idx):
+        if self.tabs.count()>1 and self.network.delay:
+            if not self.sweep.isActive():self.sweep.start()
+        else:self.sweep.stop()
         for i in range(self.tabs.count()):self.tabs.widget(i).selected(i==idx)
     def conserve(self):
         if not self.network.delay:return
@@ -846,8 +819,8 @@ class Browser(QMainWindow):
         if page:
             self.address.setText(page.url().toString())
             loaded = not page.url().isEmpty()
-            self.back.setEnabled(loaded)
-            self.forward.setEnabled(loaded)
+            self.back.setEnabled(bool(page.view and page.view.history().canGoBack()))
+            self.forward.setEnabled(bool(page.view and page.view.history().canGoForward()))
         refresh_star(self)
 
     def save(self, method, *args):

@@ -140,7 +140,7 @@ const SECTIONS: &[(Label, &[Toggle])] = &[
         ],
     ),
 ];
-const SLEEP: [u32; 4] = [60, 300, 900, 0];
+const SLEEP: [u32; 5] = [30, 60, 300, 900, 0];
 const ENGINES: [&str; 3] = ["Google", "DuckDuckGo", "Bing"];
 
 #[pyfunction]
@@ -177,7 +177,7 @@ pub fn read_settings(net: &Bound<'_, PyAny>, en: bool, downloads: &str) -> PyRes
             "Google"
         },
     )?;
-    let seconds = read("sleepAfter", 60)?.max(0) as u32;
+    let seconds = read("sleepAfter", 30)?.max(0) as u32;
     net.setattr(
         "delay",
         if SLEEP.contains(&seconds) {
@@ -233,7 +233,7 @@ pub fn apply_engine(net: &Bound<'_, PyAny>, profile: &Bound<'_, PyAny>) -> PyRes
         (if persist {
             128 * 1024 * 1024
         } else {
-            12 * 1024 * 1024
+            6 * 1024 * 1024
         },),
     )?;
     Ok(())
@@ -343,9 +343,9 @@ impl<'py> Form<'py> {
     fn memory(&self, group: &Bound<'py, PyAny>) -> PyResult<()> {
         let grid = self.widget("QFormLayout")?;
         let choices = if self.en {
-            ["1 minute", "5 minutes", "15 minutes", "Never"]
+            ["30 seconds", "1 minute", "5 minutes", "15 minutes", "Never"]
         } else {
-            ["1 минута", "5 минут", "15 минут", "Никогда"]
+            ["30 секунд", "1 минута", "5 минут", "15 минут", "Никогда"]
         };
         self.combo(
             &grid,

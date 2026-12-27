@@ -41,7 +41,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def fetch(url,results):
     try:
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
-        req=urllib.request.Request(url,headers={'Accept':'text/plain','User-Agent':'chrust/0.13','Hwid':hashlib.sha256((socket.gethostname()+os.getenv('USERNAME','')+'chrust').encode()).hexdigest()})
+        req=urllib.request.Request(url,headers={'Accept':'text/plain','User-Agent':'chrust/0.14','Hwid':hashlib.sha256((socket.gethostname()+os.getenv('USERNAME','')+'chrust').encode()).hexdigest()})
         with opener.open(req,timeout=15) as response:
             rows=parse_subscription(response.read(524288))
         results.put(rows)
@@ -78,197 +78,202 @@ def probe(port,result):
     result.put(False)
 
 def vpn_tab(net,lang):
-    from PySide6.QtWidgets import QWidget,QVBoxLayout,QLabel,QPushButton,QComboBox,QLineEdit,QApplication
+    from PySide6.QtWidgets import QApplication,QFileDialog
     from PySide6.QtCore import QTimer,QUrl
     from PySide6.QtGui import QDesktopServices
-    def tr(ru,en): return en if lang else ru
-    tab=QWidget()
-    net.sections.addTab(tab,'VPN')
-    layout=QVBoxLayout(tab)
-    layout.setSpacing(12)
-    layout.setContentsMargins(40,12,40,12)
-    title=QLabel('chrust VPN')
-    title.setStyleSheet('font-size:23px;font-weight:600')
-    title.setAlignment(Qt.AlignCenter)
-    title.setObjectName("vpnState")
-    layout.addWidget(title)
-    orb=QPushButton("⏻")
-    orb.setFixedSize(126,126)
-    orb.setEnabled(False)
-    orb.setAccessibleName(tr("Подключить VPN","Connect VPN"))
-    def power(color):
-        orb.setStyleSheet("QPushButton{font-size:52px;color:white;border:2px solid "+color+";border-radius:63px;background:qradialgradient(cx:.5,cy:.5,radius:.58,fx:.5,fy:.5,stop:0 #202541,stop:.68 #292e53,stop:1 "+color+");}")
-    power("#677194")
-    layout.addWidget(orb,0,Qt.AlignCenter)
-    info=QLabel(tr("Общий лимит 10 ГБ в месяц на пять стран. Расход — /traffic в Telegram.","10 GB per month across all five countries. Check /traffic in Telegram."))
-    info.setWordWrap(True)
-    info.setObjectName("vpnHelp")
-    info.setAlignment(Qt.AlignCenter)
-    layout.addWidget(info)
-    login=QPushButton(tr('Подтвердить в Telegram','Confirm via Telegram'))
-    login.setObjectName('primary')
-    layout.addWidget(login)
-    paste=QLineEdit()
-    paste.setPlaceholderText(tr("Личный код из Telegram · CH-XXXX-XXXX-XXXX","Personal Telegram code · CH-XXXX-XXXX-XXXX"))
-    paste.setMaxLength(32)
-    activate=QPushButton(tr("Открыть файл .chrustvpn","Open .chrustvpn file"))
-    activate.setObjectName("primary")
-    choices=QComboBox()
-    choices.setObjectName('location')
-    toggle=QPushButton(tr('Подключить VPN','Connect VPN'))
-    for widget in (paste,activate,choices,toggle):
-        layout.addWidget(widget)
-        widget.hide()
-    layout.addStretch()
-    pair=proc=loading=checking=None
-    port=0
+    def tr(ru,en):return en if lang else ru
+    ui=vpn_panel(net,bool(lang))
+    tab,orb,info,choices,paste,toggle,activate,latency=(ui[k] for k in ("tab","orb","info","choices","paste","toggle","activate","latency"))
+    pair=proc=loading=checking=pinging=rows=None
+    subscription=""
     expires=0
-    rows=[]
+    mode=""
+    port=0
     net.vpn_running=False
-    def cleanup():
-        nonlocal pair,proc
-        if pair:
-            pair.close()
-            pair=None
-        if proc:
-            proc.stop()
-            proc=None
-    QApplication.instance().aboutToQuit.connect(cleanup)
-    def begin():
-        nonlocal pair,loading,rows,expires
-        timer.start(1000)
-        cleanup()
-        rows=[]
-        expires=0
-        loading=None
-        choices.clear()
-        choices.hide()
-        toggle.hide()
-        sync_power()
-        paste.hide()
-        try:
-            if not net.store:
-                info.setText(tr("Открой обычное окно chrust.","Open a regular chrust window."))
-                return
-            pair=Pair(net.store)
-        except Exception as exc:
-            info.setText(type(exc).__name__+' • '+tr('Не удалось начать вход. Проверь установку.','Cannot start login. Check installation.'))
-            return
-        paste.clear()
-        paste.show()
-        info.setText(tr("Нажми «Запустить» в @chrustvpnbot. Введи личный код, сохрани файл из ответа и открой его здесь в течение 5 минут. Не открывай файлы из других чатов.","Press Start in @chrustvpnbot. Enter your code, save the file and open it here within 5 minutes. Never import files from other chats."))
-        activate.show()
-        paste.setFocus()
-        QDesktopServices.openUrl(QUrl('https://t.me/chrustvpnbot?start='+pair.arg))
-    def load(url,expiry):
-        nonlocal expires,loading
-        timer.start(200)
-        expires=expiry
-        info.setText(tr('Загружаю серверы…','Loading servers…'))
-        loading=queue.Queue()
-        threading.Thread(target=fetch,args=(url,loading),daemon=True).start()
-    def manual():
+    timer=QTimer(tab)
+    latency.hide()
+    def render():
+        ready=bool(rows)
+        busy=bool(loading or checking)
+        for k in ("key","file"):
+            ui[k].setVisible(not proc and not loading)
+        paste.setVisible(bool(pair and mode=="K4"))
+        activate.setVisible(bool(pair))
+        activate.setText(tr("Открыть файл .chrustvpn","Open .chrustvpn file") if mode=="F4" else tr("Активировать ключ","Activate key"))
+        choices.setVisible(ready)
+        choices.setEnabled(not proc and not loading)
+        ui["refresh"].setVisible(bool(subscription))
+        ui["refresh"].setEnabled(not busy and not pair)
+        ui["ping"].setVisible(ready)
+        ui["ping"].setEnabled(not busy and not pinging and not pair)
+        toggle.setVisible(ready)
+        toggle.setEnabled(not loading and not pair)
+        toggle.setText(tr("Отмена","Cancel") if checking else tr("Отключить VPN","Disconnect VPN") if proc else tr("Подключить VPN","Connect VPN"))
+        orb.setEnabled(ready and toggle.isEnabled())
+        orb.setAccessibleName(toggle.text())
+        color="#19cdad" if net.vpn_running else "#ffa644" if busy else "#777aff" if ready else "#677194"
+        if orb.property("tone")!=color:
+            orb.setProperty("tone",color)
+            orb.setStyleSheet("QPushButton{font-size:46px;color:white;border:2px solid "+color+";border-radius:56px;background:qradialgradient(cx:.5,cy:.5,radius:.58,fx:.5,fy:.5,stop:0 #202541,stop:.68 #292e53,stop:1 "+color+");} QPushButton:hover{border:3px solid white;}")
+        interval=180 if busy or pinging else 1000 if pair or expires or proc else 0
+        if not interval:timer.stop()
+        elif not timer.isActive() or timer.interval()!=interval:timer.start(interval)
+    def cancel_pair():
         nonlocal pair
-        if not pair:return
-        try:
-            path=QFileDialog.getOpenFileName(tab,"chrust VPN","","chrust VPN (*.chrustvpn)")[0]
-            if not path or not pair:return
-            url,expiry=pair.accept(activation_file(path,paste.text()),paste.text())
-        except Exception:
-            info.setText(tr('Проверь код и файл. Подтверждение действует только для текущего запроса.','Check the plan and use the file for this request.'))
-            return
+        if pair:pair.close()
         pair=None
         paste.clear()
-        paste.hide()
-        activate.hide()
-        try:vault(net.store,"subscription10",json.dumps([url,expiry]).encode())
+    def disconnect():
+        nonlocal proc,checking
+        checking=None
+        if net.vpn_running:net.route(False,"")
+        net.vpn_running=False
+        if proc:
+            try:proc.stop()
+            except OSError:pass
+            proc=None
+    def cleanup():
+        cancel_pair()
+        if proc:
+            try:proc.stop()
+            except OSError:pass
+    QApplication.instance().aboutToQuit.connect(cleanup)
+    def begin(kind):
+        nonlocal pair,mode
+        if proc or loading:return
+        cancel_pair()
+        if not net.store:
+            info.setText(tr("Открой обычное окно chrust.","Open a regular window."))
+            return
+        try:pair=Pair(net.store)
+        except Exception:
+            info.setText(tr("Ошибка доступа к профилю","Could not access profile"))
+            render()
+            return
+        mode=kind
+        info.setText(tr("Вставь ключ CH3- из @chrustvpnbot в течение 5 минут.","Paste the CH3- key from @chrustvpnbot within 5 minutes.") if mode=="K4" else tr("Сохрани файл из @chrustvpnbot и открой здесь за 5 минут.","Save the file from @chrustvpnbot and open it here within 5 minutes."))
+        render()
+        if mode=="K4":paste.setFocus()
+        if not QDesktopServices.openUrl(QUrl("https://t.me/chrustvpnbot?start="+kind+pair.arg[2:])):
+            cancel_pair()
+            info.setText(tr("Не удалось открыть Telegram","Could not open Telegram"))
+            render()
+    def load():
+        nonlocal loading,pinging
+        if not subscription or loading or checking:return
+        pinging=None
+        latency.hide()
+        loading=queue.Queue()
+        info.setText(tr("Обновляю список серверов…","Refreshing servers…"))
+        threading.Thread(target=fetch,args=(subscription,loading),daemon=True).start()
+        render()
+    def manual():
+        nonlocal subscription,expires,rows
+        if not pair:return
+        try:
+            if mode=="F4":
+                path=QFileDialog.getOpenFileName(tab,"chrust VPN","","chrust VPN (*.chrustvpn)")[0]
+                if not path or not pair:return
+                token=activation_file(path,"")
+            else:token=paste.text().strip()
+            subscription,expires=pair.accept(token,"")
+        except Exception:
+            info.setText(tr("Нужен ответ бота для текущего запроса. Срок действия — 5 минут.","Use the reply for this request within 5 minutes."))
+            return
+        cancel_pair()
+        rows=None
+        choices.clear()
+        try:vault(net.store,"subscription10",json.dumps([subscription,expires]).encode())
         except Exception:pass
-        load(url,expiry)
+        load()
     def switch():
         nonlocal proc,checking,port
         if proc:
-            checking=None
-            cleanup()
-            if net.vpn_running:net.route(False,"")
-            net.vpn_running=False
-            login.show()
-            choices.setEnabled(True)
-            toggle.setText(tr('Подключить VPN','Connect VPN'))
-            info.setText(tr('VPN выключен','VPN off'))
+            disconnect()
+            info.setText(tr("VPN выключен","VPN off"))
         elif rows and expires>time.time():
-            try:
-                proc,port=rows.start(choices.currentIndex())
+            try:proc,port=rows.start(choices.currentIndex())
             except Exception:
-                info.setText(tr('Не удалось запустить Xray. Попробуй другое подключение.','Xray failed to start. Try another location.'))
+                info.setText(tr("Ошибка Xray. Выбери другую локацию.","Xray failed. Choose another location."))
                 return
-            timer.start(200)
             checking=queue.Queue()
             threading.Thread(target=probe,args=(port,checking),daemon=True).start()
-            login.hide()
-            choices.setEnabled(False)
-            toggle.setText(tr('Отмена','Cancel'))
-            info.setText(tr('Проверяю HTTPS через выбранный сервер…','Testing HTTPS through the selected server…'))
+            info.setText(tr("Подключение…","Connecting…"))
+        render()
+    def measure():
+        nonlocal pinging
+        if pinging or not rows:return
+        def worker(servers,index,out):
+            try:value=servers.ping(index)
+            except Exception:value=None
+            out.put((index,value))
+        pinging=queue.Queue()
+        latency.setText("TCP …")
+        latency.show()
+        threading.Thread(target=worker,args=(rows,choices.currentIndex(),pinging),daemon=True).start()
+        render()
     def tick():
-        nonlocal pair,loading,rows,expires,checking
+        nonlocal loading,checking,rows,expires,subscription,pinging
+        if expires and time.time()>=expires:
+            disconnect()
+            loading=rows=pinging=None
+            subscription=""
+            expires=0
+            latency.hide()
+            choices.clear()
+            info.setText(tr("Подписка истекла. Повтори вход.","Subscription expired. Sign in again."))
+        if pair and time.monotonic()>pair.end:
+            cancel_pair()
+            info.setText(tr("Время истекло. Повтори вход.","Login timed out. Try again."))
+        if pinging and not pinging.empty():
+            index,value=pinging.get()
+            pinging=None
+            if index==choices.currentIndex():
+                latency.setText(("TCP "+str(value)+tr(" мс"," ms")) if value else tr("Нет ответа","Timeout"))
+                latency.show()
+        if loading and not loading.empty():
+            result=loading.get()
+            loading=None
+            if result:
+                previous=choices.currentText()
+                labels=[name+"   ·   "+proto for name,proto in result.labels()]
+                if proc and previous not in labels:
+                    disconnect()
+                rows=result
+                choices.clear()
+                choices.addItems(labels)
+                if previous in labels:choices.setCurrentIndex(labels.index(previous))
+                info.setText(tr("Подписка обновлена · 10 ГБ на пять стран","Subscription refreshed · 10 GB across five countries"))
+            else:info.setText(tr("Ошибка обновления. Попробуй ещё раз.","Refresh failed. Try again."))
         if checking and not checking.empty():
             ok=checking.get()
             checking=None
             if ok and proc and proc.poll() is None:
-                net.previous_route=(False,"")
-                net.route(True,f'socks5://127.0.0.1:{port}')
+                net.route(True,f"socks5://127.0.0.1:{port}")
                 net.vpn_running=True
-                toggle.setText(tr('Отключить VPN','Disconnect VPN'))
-                info.setText(tr('VPN подключён • ','VPN connected • ')+choices.currentText())
+                info.setText(tr("VPN подключён","VPN connected"))
             else:
-                switch()
-                info.setText(tr('Сервер не прошёл проверку HTTPS. Выбери другой.','HTTPS check failed. Choose another server.'))
-        if pair:
-            if time.monotonic()>pair.end:
-                cleanup()
-                paste.hide()
-                info.setText(tr('Время истекло. Повтори вход.','Login timed out. Try again.'))
-                activate.hide()
-                paste.clear()
-        if loading and not loading.empty():
-            rows=loading.get()
-            loading=None
-            if rows:
-                choices.addItems([name+'   ·   '+proto for name,proto in rows.labels()])
-                choices.show()
-                toggle.show()
-                info.setText(tr('Подписка подключена • 10 ГБ на все страны. Выбери подключение.','Subscription active • 10 GB shared. Choose a connection.'))
-            else:
-                info.setText(tr('Не удалось загрузить VLESS Reality. Повтори вход.','Failed to load VLESS Reality. Sign in again.'))
+                disconnect()
+                info.setText(tr("Ошибка HTTPS. Выбери другой сервер.","HTTPS failed. Choose another server."))
         if proc and not checking and proc.poll() is not None:
-            info.setText(tr('Xray остановлен. Нажми «Отключить» для возврата к прежней сети.','Xray stopped. Disconnect to restore previous settings.'))
-        if expires and time.time()>=expires:
-            if proc: switch()
-            choices.hide()
-            toggle.hide()
-            rows=[]
-            expires=0
-            info.setText(tr('Подписка истекла. Повтори вход.','Subscription expired. Sign in again.'))
-        sync_power()
-        if not (pair or loading or checking or expires or proc):timer.stop()
-        elif not checking and not loading and timer.interval()!=1000:timer.setInterval(1000)
-    def sync_power():
-        orb.setEnabled(not toggle.isHidden())
-        orb.setAccessibleName(toggle.text())
-        color="#19cdad" if net.vpn_running else "#ffa644" if checking else "#777aff" if rows else "#677194"
-        if orb.property("tone")!=color:
-            orb.setProperty("tone",color)
-            power(color)
+            info.setText(tr("Туннель прерван. Отключи VPN для возврата к обычной сети.","Tunnel interrupted. Disconnect VPN to restore direct access."))
+        render()
+    ui["key"].clicked.connect(lambda:begin("K4"))
+    ui["file"].clicked.connect(lambda:begin("F4"))
+    ui["refresh"].clicked.connect(load)
+    ui["ping"].clicked.connect(measure)
+    choices.currentIndexChanged.connect(lambda *_:latency.hide())
     orb.clicked.connect(toggle.click)
-    login.clicked.connect(begin)
     toggle.clicked.connect(switch)
     activate.clicked.connect(manual)
     paste.returnPressed.connect(manual)
-    timer=QTimer(tab)
     timer.timeout.connect(tick)
     try:
         cached=vault(net.store,"subscription10")
         if cached:
             link,expiry=json.loads(cached)
-            if expiry>time.time():load(link,expiry)
+            if expiry>time.time():
+                subscription,expires=link,expiry
+                load()
     except Exception:pass
-
+    render()

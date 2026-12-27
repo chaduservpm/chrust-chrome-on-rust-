@@ -71,7 +71,16 @@ pub fn theme(dark: bool) -> String {
     QLineEdit#search {{padding:15px 26px;border-radius:28px;}}
     QLineEdit#search:focus {{border:2px solid {accent};background:{chrome_field};}}
     QComboBox#location {{padding:13px 20px;font-size:15px;font-weight:600;background:{field};border:1px solid {line};border-radius:16px;}}
-    QLabel#vpnState {{font-size:20px;font-weight:600;}}
+    QLabel#vpnState {{font-size:22px;font-weight:600;color:{fg};}}
+    QLabel#latency {{background:{active};color:{accent};border-radius:11px;padding:5px 12px;font-size:13px;font-weight:600;}}
+    QPushButton#utility {{color:{accent};background:{field};border:1px solid {line};border-radius:13px;padding:9px 10px;font-size:13px;}}
+    QPushButton#utility:hover {{background:{hover};border-color:{accent};}}
+    QPushButton#utility:disabled {{color:{muted};}}
+    QPushButton#primary {{color:white;font-size:14px;font-weight:600;padding:10px 18px;}}
+    QPushButton#quick:hover {{border:1px solid {accent};background:{hover};}}
+    QToolBar QPushButton#vpnChip {{border:1px solid {line};padding:0 10px;}}
+    QLineEdit#search:hover {{border-color:{accent};}}
+    QMenu::item:selected {{border-radius:9px;background:{active};}}
     QLabel#vpnHelp {{color:{muted};font-size:13px;}}
     QLabel#floatingTab {{background:#555beb;color:white;font-size:13px;padding:0 12px;border-radius:12px;}}
     #strip QTabBar::tab:selected {{border:1px solid {line};background:{chrome_field};}}

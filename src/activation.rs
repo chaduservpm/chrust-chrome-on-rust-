@@ -22,7 +22,7 @@ const MAX: u64 = 16384;
 
 #[pyfunction]
 pub fn activation_file(path: PathBuf, plan: &str) -> PyResult<String> {
-    if !valid_code(&plan.trim().to_ascii_uppercase()) {
+    if !plan.is_empty() && !valid_code(&plan.trim().to_ascii_uppercase()) {
         return Err(invalid());
     }
     let mut buffer = String::new();
@@ -43,7 +43,7 @@ fn validate(data: &[u8], nonce: &str, code: &str, now: u64) -> Option<(String, u
     let (plan, challenge, link, expires, deadline): (String, String, String, u64, u64) =
         serde_json::from_slice(data).ok()?;
     if !valid_code(&plan)
-        || plan != code.trim().to_ascii_uppercase()
+        || (!code.is_empty() && plan != code.trim().to_ascii_uppercase())
         || challenge != nonce
         || expires <= now
         || deadline <= now

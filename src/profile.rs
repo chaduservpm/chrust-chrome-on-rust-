@@ -72,6 +72,10 @@ impl Profile {
     fn new(path: Option<PathBuf>) -> io::Result<Self> {
         Self::open(path)
     }
+    #[getter]
+    fn has_session(&self) -> bool {
+        !self.session.is_empty()
+    }
     fn marked(&self, url: &str) -> bool {
         self.bookmarks.iter().any(|e| e.0 == url)
     }
