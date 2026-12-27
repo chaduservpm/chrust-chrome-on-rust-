@@ -1,0 +1,69 @@
+name: Windows setup and browser test
+on:
+  push:
+    branches: [verify-chrust-0130]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify and install
+        shell: pwsh
+        run: |
+          cmd /c "copy /b setup.aa+setup.ab+setup.ac chrustSetup.exe"
+          if ((Get-FileHash chrustSetup.exe).Hash -ne "e5976fd33f2a5a53d3ace4e612a637ba8d75dd096256073da893bcf09f97dbcc") { throw "Invalid checksum" }
+          $process = Start-Process .\chrustSetup.exe -ArgumentList "/S" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer failed" }
+          Get-Item "$env:LOCALAPPDATA\Programs\chrust\chrust.exe"
+          $target = "$env:LOCALAPPDATA\Programs\chrust\chrust.exe"
+          $desktop = [Environment]::GetFolderPath("Desktop")
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$desktop\chrust.lnk")
+          if ($link.TargetPath -ne $target) { throw "Shortcut target mismatch" }
+          if (!(Test-Path "$env:LOCALAPPDATA\Programs\chrust\assets\chrust.ico")) { throw "No icon" }
+      - name: Reject a locked _bz2.pyd before replacing files and retry after unlock
+        shell: pwsh
+        run: |
+          $root = "$env:LOCALAPPDATA\Programs\chrust"
+          $lock = [IO.File]::Open("$root\_bz2.pyd","Open","Read","None")
+          try {
+            $stamp = [DateTime]::UtcNow.AddDays(-10)
+            (Get-Item "$root\chrust.exe").LastWriteTimeUtc = $stamp
+            $process = Start-Process .\chrustSetup.exe -ArgumentList "/S" -Wait -PassThru
+            if ($process.ExitCode -ne 32) { throw "Expected preflight to stop, got $($process.ExitCode)" }
+            if ((Get-Item "$root\chrust.exe").LastWriteTimeUtc -ne $stamp) { throw "Executable changed before lock check" }
+          } finally { $lock.Dispose() }
+          $process = Start-Process .\chrustSetup.exe -ArgumentList "/S" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Update failed after releasing lock" }
+      - name: Check both languages and local navigation
+        shell: pwsh
+        run: |
+          $env:CHRUST_TEST="1"
+          foreach ($language in @("ru","en")) {
+            $env:CHRUST_TEST_LANG=$language
+            $env:CHRUST_REPORT="$env:RUNNER_TEMP\$language.txt"
+            $process=Start-Process "$env:LOCALAPPDATA\Programs\chrust\chrust.exe" -PassThru -RedirectStandardError "$language.log" -RedirectStandardOutput "$language.out"
+            if (!$process.WaitForExit(70000)) { $process.Kill() }
+            Get-Content "$language.log" -Tail 30
+            if ((Get-Content $env:CHRUST_REPORT -Raw) -ne "OK") { throw "Browser failed $language" }
+            Write-Output "Passed $language"
+          }
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          cat setup.?? > chrust-0.13.0-Setup-x64.exe
+          echo "e5976fd33f2a5a53d3ace4e612a637ba8d75dd096256073da893bcf09f97dbcc  chrust-0.13.0-Setup-x64.exe" | sha256sum -c
+          gh release create v0.13.0 chrust-0.13.0-Setup-x64.exe --target 3c7c24e50afd3b88ac8108944b37f79ac8b879b7 --prerelease --title "chrust 0.13.0 · Windows x64" --notes "Вкладки можно переносить между окнами без перезагрузки. Добавлены Ctrl+N, Ctrl+Shift+T, переключение по номеру и личные коды VPN по Telegram ID. Для активации нужен бот 0.13. Закройте chrust перед установкой. Экспериментальная сборка без цифровой подписи. SHA-256 — e5976fd33f2a5a53d3ace4e612a637ba8d75dd096256073da893bcf09f97dbcc"
+        env:
+          GH_TOKEN: ${{ github.token }}
