@@ -1,0 +1,21 @@
+name: Publish Windows setup
+on:
+  push:
+    branches: [verify-chrust-0140]
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          cat setup.?? > chrust-0.14.0-Setup-x64.exe
+          echo "6460f171fe14ca7ae79e092a8aeea0c399ddb171aef0de7678ed2843ec8359f4  chrust-0.14.0-Setup-x64.exe" | sha256sum -c
+          gh release create v0.14.0 chrust-0.14.0-Setup-x64.exe --target 5243f39b36e74cc61f3e6ea088718ab23c290a1b --prerelease --title "chrust 0.14.0 · Windows x64" --notes "Вход по ключу или файлу через бот 0.14, обновление подписки, TCP-пинг и экономия памяти стартовых вкладок. Без тестирования. Закройте chrust перед установкой. Экспериментальная сборка без цифровой подписи. SHA-256 — 6460f171fe14ca7ae79e092a8aeea0c399ddb171aef0de7678ed2843ec8359f4"
+        env:
+          GH_TOKEN: ${{ github.token }}
