@@ -909,15 +909,16 @@ if os.getenv("CHRUST_TEST"):
     assert json.loads(window.network.store.value("quick09"))[-1][0]=="Sample"
     assert page.links.count()==6
     from nacl.public import PublicKey,SealedBox
-    pair_test=Pair()
-    raw=base64.urlsafe_b64decode(pair_test.arg+"==")
-    token=base64.urlsafe_b64encode(SealedBox(PublicKey(raw[2:])).encrypt(json.dumps(["https://example.org/test",time.time()+300]).encode())).decode()
-    url_test="chrust://activate/"+str(int.from_bytes(raw[:2],"big"))+"."+token
-    if os.name=="nt":
-        subprocess.run([str(Path.cwd()/"chrust.exe"),url_test],timeout=10,check=True)
-    else:
-        assert forward(url_test)
-    assert pair_test.result.get(timeout=2)[0]=="https://example.org/test"
+    pair_test=Pair(window.network.store)
+    raw=base64.urlsafe_b64decode(pair_test.arg[2:]+"=")
+    payload=[raw[32:].hex(),"https://example.org/test",time.time()+500,time.time()+300]
+    token="CH1-"+base64.urlsafe_b64encode(SealedBox(PublicKey(raw[:32])).encrypt(json.dumps(payload).encode())).decode().rstrip("=")
+    assert pair_test.accept(token)[0]==payload[1]
+    for other in (pair_test,Pair(window.network.store)):
+        try:other.accept(token)
+        except Exception:pass
+        else:raise AssertionError("Replayed token")
+    if os.name=="nt":assert Pair(window.network.store).arg[:44]==pair_test.arg[:44]
     pair_test.close()
     from http.server import BaseHTTPRequestHandler, HTTPServer
     from threading import Thread

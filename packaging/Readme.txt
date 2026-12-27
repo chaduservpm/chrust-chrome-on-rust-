@@ -1,4 +1,4 @@
-chrust 0.9 • Windows 10/11 x64 • экспериментальная сборка
+chrust 0.10 • Windows 10/11 x64 • экспериментальная сборка
 Включены CPython 3.12.10, PySide6 и Qt WebEngine 6.8.3 (Chromium).
 Для запуска не нужны Chrome, Edge, WebView2, Python или Rust.
 Обновление компонентов вручную. Не используйте для важных аккаунтов.
@@ -8,7 +8,7 @@ Qt и PySide6 поставляются как заменяемые библио�
 https://download.qt.io/archive/qt/6.8/6.8.3/
 https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.8.3/
 https://www.qt.io/licensing/open-source-lgpl-obligations
-VPN — закрытый тест. В настройках выберите VPN и сверьте код с @chrustvpnbot.
-Подписка хранится в памяти до выхода. При отключении VPN восстанавливается предыдущая сеть.
+VPN — закрытый тест. В настройках выберите VPN и получите ключ от @chrustvpnbot.
+Подписка защищена Windows DPAPI до конца месяца UTC. При отключении VPN восстанавливается предыдущая сеть.
 Только для страниц chrust. Нет системного туннеля и гарантии блокировки утечек.
 Включены PyNaCl и Xray-core (MPL 2.0), исходники https://github.com/XTLS/Xray-core/tree/cb0b20e

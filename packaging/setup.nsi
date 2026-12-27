@@ -1,12 +1,12 @@
 Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
-Name "chrust 0.9"
-OutFile "/workspace/chrust-0.9-Setup-x64.exe"
+Name "chrust 0.10.0"
+OutFile "/workspace/chrust-0.10-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\chrust"
 RequestExecutionLevel user
 SetCompressor zlib
-BrandingText "chrust   /   0.9"
+BrandingText "chrust   /   0.10.0"
 ManifestDPIAware true
 !define MUI_ICON "../assets/chrust.ico"
 !define MUI_UNICON "../assets/chrust.ico"
@@ -38,8 +38,8 @@ ManifestDPIAware true
 !define REG "Software\Microsoft\Windows\CurrentVersion\Uninstall\chrust"
 LangString Welcome ${LANG_RUSSIAN} "Добро пожаловать в chrust"
 LangString Welcome ${LANG_ENGLISH} "Welcome to chrust"
-LangString Description ${LANG_RUSSIAN} "Установите браузер с поиском Google, светлой и тёмной темами.$\r$\n$\r$\nКомпоненты уже в комплекте. Права администратора не нужны.$\r$\n$\r$\nПри первом запуске браузер проверит публичные прокси. Операторы увидят ваш IP. Автопроверку можно отключить в настройках."
-LangString Description ${LANG_ENGLISH} "Install chrust with Google search and light and dark themes.$\r$\n$\r$\nAll components are included. No administrator access needed.$\r$\n$\r$\nOn first launch, chrust tests public proxies. Operators can see your IP. You can turn off checks in Settings."
+LangString Description ${LANG_RUSSIAN} "Установите браузер с поиском Google, светлой и тёмной темами.$\r$\n$\r$\nКомпоненты уже в комплекте. Права администратора не нужны.$\r$\n$\r$\nПеред обновлением закройте все окна chrust."
+LangString Description ${LANG_ENGLISH} "Install chrust with Google search and light and dark themes.$\r$\n$\r$\nAll components are included. No administrator access needed.$\r$\n$\r$\nClose all chrust windows before updating."
 LangString Done ${LANG_RUSSIAN} "chrust установлен"
 LangString Done ${LANG_ENGLISH} "chrust is ready"
 LangString Installed ${LANG_RUSSIAN} "Ярлыки добавлены на рабочий стол и в меню «Пуск». Настройте язык, тему и подключение с помощью кнопки настроек справа от адресной строки."
@@ -55,18 +55,19 @@ Function .onInit
     Abort
   ${EndIf}
 FunctionEnd
+!include "check-files.nsh"
+AllowSkipFiles off
 Section
+Call Preflight
 SetOutPath "$INSTDIR"
 File /r "/tmp/setup/*"
-WriteRegStr HKCU "Software\Classes\chrust" "" "URL:chrust VPN"
-WriteRegStr HKCU "Software\Classes\chrust" "URL Protocol" ""
-WriteRegStr HKCU "Software\Classes\chrust\shell\open\command" "" '"$INSTDIR\chrust.exe" "%1"'
+DeleteRegKey HKCU "Software\Classes\chrust"
 WriteUninstaller "$INSTDIR\Uninstall.exe"
 WriteRegStr HKCU "Software\chrust" "InstallerLanguage" "$LANGUAGE"
 CreateShortCut "$DESKTOP\chrust.lnk" "$INSTDIR\chrust.exe"
 CreateShortCut "$SMPROGRAMS\chrust.lnk" "$INSTDIR\chrust.exe"
 WriteRegStr HKCU "${REG}" "DisplayName" "chrust"
-WriteRegStr HKCU "${REG}" "DisplayVersion" "0.9.0"
+WriteRegStr HKCU "${REG}" "DisplayVersion" "0.10.0"
 WriteRegStr HKCU "${REG}" "DisplayIcon" "$INSTDIR\chrust.exe"
 WriteRegStr HKCU "${REG}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd

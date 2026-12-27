@@ -1,70 +1,49 @@
 import base64, hashlib, json, os, queue, socket, subprocess, threading, time, uuid
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qsl, unquote
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.request
+def protect(data,decode=False):
+    import ctypes as c
+    class Blob(c.Structure):
+        _fields_=[("size",c.c_uint32),("ptr",c.c_void_p)]
+    buf=c.create_string_buffer(data)
+    source=Blob(len(data),c.addressof(buf))
+    output=Blob()
+    fn=c.windll.crypt32.CryptUnprotectData if decode else c.windll.crypt32.CryptProtectData
+    if not fn(c.byref(source),None,None,None,None,1,c.byref(output)):
+        raise c.WinError()
+    try:return c.string_at(output.ptr,output.size)
+    finally:c.windll.kernel32.LocalFree(c.c_void_p(output.ptr))
 
-PAGE = """<!doctype html><meta charset=utf-8><title>chrust VPN</title>
-<style>body{background:#151824;color:white;text-align:center;margin:20vh auto;font:18px system-ui}</style>
-<h1>chrust VPN</h1><p>Передача в chrust…</p>
-<script>
-const body=location.hash.slice(1);history.replaceState(null,'','/');
-fetch('/',{method:'POST',headers:{'X-Chrust':'1'},body}).then(r=>{
-document.querySelector('p').textContent=r.ok?'Вернись в chrust • Return to chrust':'Повтори вход • Try again'})
-</script>"""
-
-class Local(ThreadingHTTPServer):
-    def get_request(self):
-        sock, addr=super().get_request()
-        sock.settimeout(3)
-        return sock,addr
-
-class Return(BaseHTTPRequestHandler):
-    def log_message(self,*args): pass
-    def do_GET(self):
-        if self.path!='/' or self.headers.get('Host')!=self.server.host:
-            return self.send_error(404)
-        self.send_response(200)
-        self.send_header('Cache-Control','no-store')
-        self.send_header('Content-Type','text/html; charset=utf-8')
-        self.send_header('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")
-        self.end_headers()
-        self.wfile.write(PAGE.encode())
-    def do_POST(self):
-        if (self.path!='/' or self.headers.get('Host')!=self.server.host or
-            self.headers.get('Origin')!='http://'+self.server.host or self.headers.get('X-Chrust')!='1'):
-            return self.send_error(403)
-        try:
-            n=int(self.headers.get('Content-Length','0'))
-            if not 0<n<6000: raise ValueError()
-            self.server.receive(self.rfile.read(n))
-        except Exception:
-            return self.send_error(400)
-        self.send_response(204)
-        self.end_headers()
+def vault(store,key,value=None):
+    if not store or os.name!="nt":return None
+    if value is not None:
+        store.setValue(key,base64.b64encode(protect(value)).decode())
+        store.sync()
+        if store.status().value:raise OSError()
+    item=store.value(key,"")
+    return protect(base64.b64decode(item),True) if item else None
 
 class Pair:
-    def __init__(self):
-        from nacl.public import PrivateKey,SealedBox
-        key=PrivateKey.generate()
-        box=SealedBox(key)
-        self.result=queue.Queue(1)
+    def __init__(self,store=None):
+        from nacl.public import PrivateKey
+        if store is not None and os.name=="nt":
+            seed=vault(store,"device10") or vault(store,"device10",os.urandom(32))
+        else:seed=os.urandom(32)
+        self.key=PrivateKey(seed)
+        self.nonce=os.urandom(12)
+        self.arg="K1"+base64.urlsafe_b64encode(bytes(self.key.public_key)+self.nonce).decode().rstrip("=")
         self.end=time.monotonic()+300
-        self.server=Local(('127.0.0.1',0),Return)
-        port=self.server.server_port
-        self.server.host=f'127.0.0.1:{port}'
-        self.arg=base64.urlsafe_b64encode(port.to_bytes(2,'big')+bytes(key.public_key)).decode().rstrip('=')
-        self.code=hashlib.sha256(self.arg.encode()).hexdigest()[:6].upper()
-        def receive(encoded):
-            url,expires=json.loads(box.decrypt(base64.urlsafe_b64decode(encoded)))
-            if time.monotonic()>self.end or expires<=time.time() or not url.startswith('https://'):
-                raise ValueError()
-            self.result.put_nowait((url,expires))
-        self.server.receive=receive
-        threading.Thread(target=self.server.serve_forever,args=(.05,),daemon=True).start()
+    def accept(self,token):
+        from nacl.public import SealedBox
+        if not self.key or time.monotonic()>self.end or not token.startswith("CH1-"):raise ValueError()
+        clear=SealedBox(self.key).decrypt(base64.urlsafe_b64decode(token[4:]+"==="))
+        nonce,url,expires,deadline=json.loads(clear)
+        if nonce!=self.nonce.hex() or min(deadline,expires)<=time.time() or not url.startswith("https://"):raise ValueError()
+        self.close()
+        return url,expires
     def close(self):
-        self.server.shutdown()
-        self.server.server_close()
+        self.key=None
 
 def parse_subscription(data):
     if b'vless://' not in data:
@@ -95,7 +74,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def fetch(url,results):
     try:
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
-        req=urllib.request.Request(url,headers={'Accept':'text/plain','User-Agent':'chrust/0.9','Hwid':hashlib.sha256((socket.gethostname()+os.getenv('USERNAME','')+'chrust').encode()).hexdigest()})
+        req=urllib.request.Request(url,headers={'Accept':'text/plain','User-Agent':'chrust/0.10','Hwid':hashlib.sha256((socket.gethostname()+os.getenv('USERNAME','')+'chrust').encode()).hexdigest()})
         with opener.open(req,timeout=15) as response:
             rows=parse_subscription(response.read(524288))
         results.put(rows)
@@ -124,16 +103,6 @@ def launch(out):
         raise
 
 import re
-def forward(activation):
-    m=re.fullmatch(r'chrust://activate/([0-9]{4,5})\.([A-Za-z0-9_=-]{50,6000})',activation)
-    if not m or not 1024<=int(m[1])<=65535:return False
-    origin='http://127.0.0.1:'+m[1]
-    req=urllib.request.Request(origin+'/',m[2].encode(),{'Origin':origin,'X-Chrust':'1'})
-    try:
-        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
-        with opener.open(req,timeout=3) as resp:return resp.status==204
-    except Exception:return False
-
 def probe(port,result):
     import ssl
     def read(sock,n):
@@ -175,17 +144,20 @@ def vpn_tab(net,lang):
     title=QLabel('chrust VPN')
     title.setStyleSheet('font-size:23px;font-weight:600')
     layout.addWidget(title)
-    info=QLabel(tr('Закрытый тест • 2 ГБ на страну до конца месяца UTC. Вход действует до закрытия браузера.','Private pilot • 2 GB per country until month end UTC. Sign in again after closing the browser.'))
+    info=QLabel(tr("Общий лимит 10 ГБ в месяц на пять стран. Расход — /traffic в Telegram.","10 GB per month across all five countries. Check /traffic in Telegram."))
     info.setWordWrap(True)
     layout.addWidget(info)
-    login=QPushButton(tr('Войти через Telegram','Sign in with Telegram'))
+    login=QPushButton(tr('Получить ключ в Telegram','Get key via Telegram'))
     login.setObjectName('primary')
     layout.addWidget(login)
     paste=QLineEdit()
-    paste.setPlaceholderText(tr('Или вставь ссылку от бота и нажми Enter','Or paste the bot link and press Enter'))
+    paste.setPlaceholderText(tr("Вставь ключ CH1-…","Paste your CH1-… key"))
+    paste.setEchoMode(QLineEdit.Password)
+    activate=QPushButton(tr("Активировать ключ","Activate key"))
+    activate.setObjectName("primary")
     choices=QComboBox()
     toggle=QPushButton(tr('Подключить VPN','Connect VPN'))
-    for widget in (paste,choices,toggle):
+    for widget in (paste,activate,choices,toggle):
         layout.addWidget(widget)
         widget.hide()
     layout.addStretch()
@@ -215,21 +187,40 @@ def vpn_tab(net,lang):
         toggle.hide()
         paste.hide()
         try:
-            pair=Pair()
+            if not net.store:
+                info.setText(tr("Открой обычное окно chrust.","Open a regular chrust window."))
+                return
+            pair=Pair(net.store)
         except Exception as exc:
             info.setText(type(exc).__name__+' • '+tr('Не удалось начать вход. Проверь установку.','Cannot start login. Check installation.'))
             return
         paste.clear()
         paste.show()
-        info.setText(tr('Сверь код в Telegram и подтверди вход за 5 минут • ','Check the code in Telegram and confirm within 5 minutes • ')+pair.code)
+        info.setText(tr('Нажми «Запустить» в Telegram. Вставь одноразовый ключ в течение 5 минут, не закрывая chrust.','Press Start in Telegram and paste your one-time key here within 5 minutes.'))
+        activate.show()
+        paste.setFocus()
         QDesktopServices.openUrl(QUrl('https://t.me/chrustvpnbot?start='+pair.arg))
+    def load(url,expiry):
+        nonlocal expires,loading
+        expires=expiry
+        info.setText(tr('Загружаю серверы…','Loading servers…'))
+        loading=queue.Queue()
+        threading.Thread(target=fetch,args=(url,loading),daemon=True).start()
     def manual():
-        if not pair: return
+        nonlocal pair
+        if not pair:return
         try:
-            pair.server.receive(paste.text().strip().split('#')[-1].split('.')[-1].encode())
+            url,expiry=pair.accept(paste.text().strip())
         except Exception:
-            info.setText(tr('Ссылка не подходит. Проверь код • ','Invalid link. Check code • ')+pair.code)
+            info.setText(tr('Ключ недействителен, уже использован или выдан другому запросу.','Invalid key, already used or issued for a different request.'))
+            return
+        pair=None
         paste.clear()
+        paste.hide()
+        activate.hide()
+        try:vault(net.store,"subscription10",json.dumps([url,expiry]).encode())
+        except Exception:pass
+        load(url,expiry)
     def switch():
         nonlocal proc,checking,port
         if proc:
@@ -272,18 +263,8 @@ def vpn_tab(net,lang):
                 cleanup()
                 paste.hide()
                 info.setText(tr('Время истекло. Повтори вход.','Login timed out. Try again.'))
-            elif not pair.result.empty():
-                url,expires=pair.result.get()
-                cleanup()
-                paste.hide()
-                net.sections.setCurrentWidget(tab)
-                if net.parent() and net.parent().isMinimized():net.parent().showNormal()
-                net.show()
-                net.raise_()
-                net.activateWindow()
-                info.setText(tr('Загружаю подписку…','Loading subscription…'))
-                loading=queue.Queue()
-                threading.Thread(target=fetch,args=(url,loading),daemon=True).start()
+                activate.hide()
+                paste.clear()
         if loading and not loading.empty():
             rows=loading.get()
             loading=None
@@ -291,7 +272,7 @@ def vpn_tab(net,lang):
                 choices.addItems([x[0] for x in rows])
                 choices.show()
                 toggle.show()
-                info.setText(tr('Подписка подключена • 2 ГБ на страну. Выбери подключение.','Subscription active • 2 GB per country. Choose a connection.'))
+                info.setText(tr('Подписка подключена • 10 ГБ на все страны. Выбери подключение.','Subscription active • 10 GB shared. Choose a connection.'))
             else:
                 info.setText(tr('Не удалось загрузить VLESS Reality. Повтори вход.','Failed to load VLESS Reality. Sign in again.'))
         if proc and not checking and proc.poll() is not None:
@@ -305,7 +286,14 @@ def vpn_tab(net,lang):
             info.setText(tr('Подписка истекла. Повтори вход.','Subscription expired. Sign in again.'))
     login.clicked.connect(begin)
     toggle.clicked.connect(switch)
+    activate.clicked.connect(manual)
     paste.returnPressed.connect(manual)
+    try:
+        cached=vault(net.store,"subscription10")
+        if cached:
+            link,expiry=json.loads(cached)
+            if expiry>time.time():load(link,expiry)
+    except Exception:pass
     timer=QTimer(tab)
     timer.timeout.connect(tick)
     timer.start(250)
