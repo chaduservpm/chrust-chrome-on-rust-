@@ -97,7 +97,11 @@ fn main() -> PyResult<()> {
     std::env::set_current_dir(std::env::current_exe()?.parent().unwrap())?;
     Python::with_gil(|py| {
         let globals = PyDict::new(py);
-        globals.set_item("endpoint", wrap_pyfunction!(network::endpoint, py)?)?;
+        let arg = std::env::args().nth(1).unwrap_or_default();
+        if arg.starts_with("chrust://") {
+            globals.set_item("activation", arg)?;
+            return py.run(&std::ffi::CString::new(concat!(include_str!("vpn.py"),"\nif not forward(activation):\n import ctypes\n ctypes.windll.user32.MessageBoxW(0,'Ссылка недействительна или время истекло. Начните вход в chrust заново.', 'chrust VPN',0)")).unwrap(),Some(&globals),None);
+        }
         globals.set_item("diagnosis", wrap_pyfunction!(network::diagnosis, py)?)?;
         globals.set_item("filename", wrap_pyfunction!(download::filename, py)?)?;
         globals.set_item("progress", wrap_pyfunction!(download::progress, py)?)?;

@@ -60,41 +60,6 @@ from PySide6.QtCore import QPoint, QSize, QRectF, QVariantAnimation
 import ipaddress
 import json
 
-FEED = "https://proxylist.geonode.com/api/proxy-list?limit=100&page=1&sort_by=lastChecked&sort_type=desc"
-
-
-def candidates(payload):
-    result = []
-    for item in payload["data"]:
-        try:
-            ip = ipaddress.IPv4Address(item["ip"])
-            port = int(item["port"])
-            country = item["country"]
-            if not ip.is_global or ip.is_multicast or not 1 <= port <= 65535:
-                continue
-            if len(country) != 2 or not country.isascii() or not country.isalpha():
-                continue
-            protocols = item["protocols"]
-            if "socks5" in protocols:
-                scheme = "socks5"
-            elif "http" in protocols or "https" in protocols:
-                scheme = "http"
-            else:
-                continue
-            result.append((float(item["upTime"]), country, f"{scheme}://{ip}:{port}"))
-        except (ValueError, KeyError, TypeError):
-            continue
-    return [(cc, raw) for _, cc, raw in sorted(result, reverse=True)]
-
-
-def status_label(ok, timeout, elapsed, en):
-    if ok:
-        return f"Working · {elapsed} ms" if en else f"Работает · {elapsed} мс"
-    if timeout:
-        return "Timed out" if en else "Нет ответа"
-    return "Connection error" if en else "Ошибка подключения"
-
-
 class Switch(QCheckBox):
     def __init__(self, label):
         super().__init__(label)
@@ -137,200 +102,6 @@ class Switch(QCheckBox):
         p.setPen(self.palette().windowText().color())
         p.drawText(self.rect().adjusted(59,0,0,0), Qt.AlignVCenter | Qt.AlignLeft, self.text())
         p.end()
-
-
-SERVERS = [('SG', 'http://62.146.235.9:8080'), ('US', 'socks5://71.78.199.161:1080'), ('PH', 'http://202.137.117.211:8080'), ('RU', 'socks5://95.188.64.220:1080'), ('MX', 'http://189.199.230.122:8080'), ('JP', 'socks5://43.165.128.27:10808'), ('ID', 'http://38.58.116.107:8080'), ('IN', 'socks5://123.136.128.178:1080'), ('ES', 'http://81.34.115.5:3128'), ('GB', 'socks5://82.163.195.174:1080')]
-
-
-def proxy_for(raw):
-    scheme, host, port = endpoint(raw)
-    kind = QNetworkProxy.Socks5Proxy if scheme == "socks5" else QNetworkProxy.HttpProxy
-    return QNetworkProxy(kind, host, port)
-
-
-class ProxyList(QWidget):
-    def __init__(self, settings):
-        super().__init__()
-        self.settings = settings
-        self.pending = {}
-        self.good = {}
-        self.tried = {raw for _,raw in SERVERS}
-        self.refreshing = self.fallback = False
-        box = QVBoxLayout(self)
-        self.items = QComboBox()
-        self.status = [("Not checked" if LANG else "не проверен")] * len(SERVERS)
-        for i, (country, raw) in enumerate(SERVERS):
-            self.items.addItem("")
-            self.update_row(i)
-        self.items.activated.connect(self.select)
-        self.items.setMaxVisibleItems(10)
-        box.addWidget(self.items)
-        row = QHBoxLayout()
-        box.addLayout(row)
-        for title, handler in [(("Fastest" if LANG else "Самый быстрый"), self.fastest), (("Check address" if LANG else "Проверить адрес"), self.one),
-                               (("Refresh & test" if LANG else "Обновить и проверить"), self.refresh)]:
-            button = QPushButton(title)
-            button.clicked.connect(lambda checked=False, fn=handler: fn())
-            if handler == self.fastest:
-                self.best = button
-            if handler == self.refresh:
-                self.refresh_btn = button
-            row.addWidget(button)
-        self.result = QLabel("HTTPS test via Google or Cloudflare" if LANG else "Проверка HTTPS через Google или Cloudflare")
-        self.result.setWordWrap(True)
-        box.addWidget(self.result)
-
-    def update_row(self, i):
-        country, raw = SERVERS[i]
-        self.items.setItemText(i, f"{country}    {raw}    ·    {self.status[i][:28]}")
-        self.items.setItemData(i, self.status[i], Qt.ToolTipRole)
-
-    def select(self, *args):
-        i = self.items.currentIndex()
-        self.settings.address.setText(SERVERS[i][1])
-        self.settings.switch.setChecked(True)
-        self.result.setText(self.status[i])
-
-    def one(self):
-        raw = self.settings.address.text().strip()
-        if not raw and not self.settings.custom.isChecked():
-            raw = SERVERS[self.items.currentIndex()][1]
-            self.settings.address.setText(raw)
-        if not endpoint(raw):
-            self.result.setText(("Check proxy address and port" if LANG else "Проверьте адрес и порт прокси"))
-            return
-        self.check(raw)
-
-    def cancel_checks(self):
-        for manager in self.pending.values():
-            manager.deleteLater()
-        self.pending.clear()
-        if self.refreshing:
-            self.feed_manager.deleteLater()
-            self.refreshing = False
-        self.good.clear()
-
-    def fastest(self):
-        if self.pending or self.refreshing:
-            self.result.setText("Wait for the test to finish" if LANG else "Дождитесь окончания проверки")
-            return
-        if not self.good:
-            self.result.setText("No verified connection. Refresh the list." if LANG else "Нет проверенных подключений. Обновите список.")
-            return
-        raw = min(self.good, key=self.good.get)
-        for i, (_, candidate) in enumerate(SERVERS):
-            if candidate == raw:
-                self.items.setCurrentIndex(i)
-                break
-        self.settings.address.setText(raw)
-        self.settings.switch.setChecked(True)
-        self.result.setText(("Press Apply to connect" if LANG else "Нажмите «Применить» для подключения") + f" · {self.good[raw]} ms")
-
-    def refresh(self):
-        if self.pending or self.refreshing or self.settings.exclusive:
-            return
-        self.refreshing = True
-        self.result.setText("Updating from GeoNode…" if LANG else "Обновление из GeoNode…")
-        self.feed_manager = QNetworkAccessManager(self)
-        self.feed_manager.setProxy(QNetworkProxy(QNetworkProxy.NoProxy))
-        request = QNetworkRequest(QUrl(FEED))
-        request.setAttribute(QNetworkRequest.RedirectPolicyAttribute, QNetworkRequest.ManualRedirectPolicy)
-        reply = self.feed_manager.get(request)
-        limit = QTimer(reply)
-        limit.setSingleShot(True)
-        limit.timeout.connect(reply.abort)
-        limit.start(8000)
-
-        def received():
-            if not self.refreshing or self.settings.exclusive:
-                return
-            limit.stop()
-            self.refreshing = False
-            pool = []
-            try:
-                if reply.attribute(QNetworkRequest.HttpStatusCodeAttribute) == 200 and reply.bytesAvailable() < 500000:
-                    pool = candidates(json.loads(bytes(reply.readAll())))
-            except (ValueError, KeyError, TypeError):
-                pass
-            self.feed_manager.deleteLater()
-            keep = [entry for entry in SERVERS if entry[1] in self.good]
-            for country, raw in pool:
-                if len(keep) == 10:
-                    break
-                if raw not in self.tried and all(other != raw for _,other in keep):
-                    keep.append((country,raw))
-            self.fallback = not pool
-            for entry in SERVERS:
-                if len(keep) == 10:
-                    break
-                if entry not in keep:
-                    keep.append(entry)
-            SERVERS[:] = keep
-            self.tried.update(raw for _,raw in keep)
-            if len(self.tried) > 80:
-                self.tried = set()
-            self.all()
-
-        reply.finished.connect(received)
-
-    def all(self):
-        if self.pending or self.refreshing or self.settings.exclusive:
-            return
-        self.good.clear()
-        for _, raw in SERVERS:
-            self.check(raw)
-
-    def show_status(self, raw, text):
-        for i, (_, addr) in enumerate(SERVERS):
-            if raw == addr:
-                self.status[i] = text
-                self.update_row(i)
-        if self.pending:
-            self.result.setText(f"Checking · {len(self.pending)} left" if LANG else f"Идёт проверка · осталось {len(self.pending)}")
-        elif raw == self.settings.address.text().strip():
-            self.result.setText(f"{raw} — {text}")
-        else:
-            count = sum(addr in self.good for _,addr in SERVERS)
-            self.result.setText((f"Working · {count} of 10" if LANG else f"Работают · {count} из 10") +
-                                ((" · cached list" if LANG else " · сохранённый список") if self.fallback else ""))
-
-    def check(self, raw, retry=False):
-        if raw in self.pending or self.refreshing:
-            return
-        self.good.pop(raw, None)
-        manager = QNetworkAccessManager(self)
-        manager.setProxy(proxy_for(raw))
-        self.pending[raw] = manager
-        self.show_status(raw, ("Testing…" if LANG else "Проверка…"))
-        request = QNetworkRequest(QUrl("https://cp.cloudflare.com/generate_204" if retry else "https://www.google.com/generate_204"))
-        request.setAttribute(QNetworkRequest.RedirectPolicyAttribute, QNetworkRequest.ManualRedirectPolicy)
-        started = monotonic()
-        reply = manager.get(request)
-        timer = QTimer(reply)
-        timer.setSingleShot(True)
-        timer.timeout.connect(reply.abort)
-        timer.start(9000)
-
-        def finish():
-            if self.pending.get(raw) is not manager:
-                return
-            status = reply.attribute(QNetworkRequest.HttpStatusCodeAttribute)
-            ok = status == 204 and reply.error().value == 0
-            elapsed = int(1000 * (monotonic() - started))
-            msg = status_label(ok, not timer.isActive(), elapsed, LANG)
-            if not ok and timer.isActive():
-                msg = f"HTTP {status}" if status else reply.errorString()
-            timer.stop()
-            self.pending.pop(raw)
-            manager.deleteLater()
-            if not ok and not retry:
-                self.check(raw, True)
-                return
-            if ok:
-                self.good[raw] = elapsed
-            self.show_status(raw, msg)
-
-        reply.finished.connect(finish)
 
 
 def caption(widget, dark):
@@ -398,7 +169,6 @@ def theme(dark):
     QToolBar QLineEdit:focus {{border-color:{accent}}}
     #strip QTabBar::tab {{padding:8px 15px; min-width:140px; margin-right:4px;border-radius:12px; font-size:13px}}
     #strip QTabBar::tab:selected {{background:{chrome_field};border:1px solid {line}}}
-    QToolBar QPushButton#proxyOn {{color:{accent};font-size:13px;background:{field};padding:0 10px}}
 
     QToolBar {{background:{chrome};border:0;spacing:2px;padding:7px 12px}}
     #strip, #strip QTabBar {{background:{chrome};}}
@@ -427,10 +197,10 @@ class Network(QDialog):
     def __init__(self, browser, folder):
         super().__init__(browser)
         self.setWindowTitle(("Settings" if LANG else "Настройки"))
-        self.resize(698, 620)
-        self.original = QNetworkProxy.applicationProxy()
+        self.resize(800, 640)
         from PySide6.QtNetwork import QNetworkProxyFactory
-        self.system_mode = QNetworkProxyFactory.usesSystemConfiguration()
+        QNetworkProxyFactory.setUseSystemConfiguration(False)
+        QNetworkProxy.setApplicationProxy(QNetworkProxy(QNetworkProxy.NoProxy))
         self.store = QSettings(str(folder/"network.ini"), QSettings.IniFormat) if folder else None
         self.active = False
         self.raw = ""
@@ -446,9 +216,11 @@ class Network(QDialog):
         outer = layout
         self.sections = QTabWidget()
         outer.addWidget(self.sections)
-        general, proxies = QWidget(), QWidget()
+        general = QWidget()
         self.sections.addTab(general, ("General" if LANG else "Основные"))
-        self.sections.addTab(proxies, ("Proxy" if LANG else "Прокси"))
+        self.vpn_button=QPushButton("VPN")
+        self.vpn_button.setMinimumWidth(56)
+        self.vpn_button.clicked.connect(lambda:self.edit(True))
         vpn_tab(self,LANG)
         form = QFormLayout(general)
         form.setSpacing(18)
@@ -459,45 +231,63 @@ class Network(QDialog):
         self.scale = QComboBox()
         self.scale.addItems([f"{z}%" for z in range(50,201,10)])
         self.night = Switch(("Dark theme" if LANG else "Тёмная тема"))
-        self.automatic = Switch(("Check 10 proxies at startup and every hour" if LANG else "Проверять 10 прокси при запуске и каждый час"))
         form.addRow(("Search engine" if LANG else "Поисковая система"), self.provider)
         form.addRow(("Language after restart" if LANG else "Язык после перезапуска"), self.language)
         form.addRow(("Page zoom" if LANG else "Масштаб страниц"), self.scale)
         form.addRow(self.night)
-        form.addRow(self.automatic)
-        hint = QLabel(("Checks contact public proxies, GeoNode, Google and Cloudflare. Operators can see your IP. Only you choose which proxy to use." if LANG else "Проверка подключается к публичным прокси, GeoNode, Google и Cloudflare. Операторы прокси видят ваш IP. Выбор сервера остаётся за вами."))
-        hint.setWordWrap(True)
-        form.addRow(hint)
-        self.timer = QTimer(self)
-        self.timer.setInterval(3600000)
         self.engine_name = self.store.value("search", "Google") if self.store else "Google"
         self.dark = self.store.value("dark", False, type=bool) if self.store else False
         self.zoom = self.store.value("zoom", 100, type=int) if self.store else 100
-        self.auto = self.store.value("auto", not bool(os.getenv("CHRUST_TEST")), type=bool) if self.store else False
         self.lang = LANG
-        layout = QVBoxLayout(proxies)
-        self.switch = Switch(("Bypass restrictions in Russia" if LANG else "Обход блокировок в России"))
-        layout.addWidget(self.switch)
-        layout.addWidget(QLabel(("Trusted HTTP or SOCKS5 proxy without authentication" if LANG else "Доверенный прокси HTTP или SOCKS5 без авторизации")))
-        self.address = QLineEdit()
-        self.address.setPlaceholderText("socks5://127.0.0.1:1080")
-        self.custom = Switch("My proxy only · no public checks" if LANG else "Только свой прокси · без публичных проверок")
-        self.exclusive = self.store.value("exclusive", False, type=bool) if self.store else False
-        layout.addWidget(self.custom)
-        layout.addWidget(self.address)
-        self.pool = ProxyList(self)
-        self.timer.timeout.connect(self.pool.refresh)
-        layout.addWidget(self.pool)
-        self.custom.toggled.connect(self.mode)
-        self.custom.clicked.connect(self.reset_address)
-        self.personal_hint = QLabel("Use a local HTTP or SOCKS5 endpoint provided by your VPN client. Never paste subscription URLs, keys or passwords." if LANG else "Укажите локальный HTTP- или SOCKS5-адрес из приложения VPN. Не вставляйте ссылки подписки, ключи или пароли.")
-        self.personal_hint.setWordWrap(True)
-        self.personal_hint.hide()
-        layout.addWidget(self.personal_hint)
-        self.schedule()
-        note = self.public_hint = QLabel(("Public GeoNode servers may see sites and HTTP traffic from all tabs. Avoid sensitive data. A successful test does not guarantee access to every site." if LANG else "Публичные серверы GeoNode могут видеть адреса сайтов и HTTP-трафик всех вкладок. Не используйте их для личных данных. Проверка не гарантирует доступ ко всем сайтам."))
-        note.setWordWrap(True)
-        layout.addWidget(note)
+        self.options={}
+        self.paths=QLineEdit()
+        self.startup=QComboBox()
+        self.startup.addItems(["New tab","Continue where you left off","Specific page"] if LANG else ["Новая вкладка","Ранее открытые вкладки","Заданная страница"])
+        self.starturl=QLineEdit()
+        self.starturl.setPlaceholderText("https://example.org")
+        self.fontsize=QComboBox()
+        self.fontsize.addItems([str(n) for n in range(10,27)])
+        self.fontsize.setCurrentText(str(self.pref("fontsize",16)))
+        self.startup.setCurrentIndex(self.pref("startup",0))
+        self.starturl.setText(self.pref("starturl",""))
+        form.addRow("On startup" if LANG else "При запуске", self.startup)
+        form.addRow("Page" if LANG else "Страница", self.starturl)
+        form.addRow("Font size" if LANG else "Размер шрифта",self.fontsize)
+        for ru,en,opts in [
+            ("Сайты","Sites",[("JavascriptEnabled","JavaScript","JavaScript",True),("AutoLoadImages","Показывать изображения","Show images",True),("JavascriptCanOpenWindows","Всплывающие окна","Pop-ups",False),("JavascriptCanAccessClipboard","Доступ скриптов к буферу обмена","Script clipboard access",False),("LocalStorageEnabled","Локальное хранилище сайтов","Local site storage",True),("FullScreenSupportEnabled","Полноэкранный режим","Fullscreen",True),("PlaybackRequiresUserGesture","Запуск медиа только после нажатия","Require click for media",True)]),
+            ("Данные","Data",[("history","Сохранять историю","Save browsing history",True),("cookies","Сохранять cookies между запусками","Persist cookies across sessions",True),("third","Блокировать сторонние cookies","Block third-party cookies",False),("WebRTCPublicInterfacesOnly","Ограничивать локальные адреса WebRTC","Limit local WebRTC addresses",True),("DnsPrefetchEnabled","Предзагрузка DNS","DNS prefetch",False),("HyperlinkAuditingEnabled","Отправлять уведомления о переходах","Hyperlink auditing",False)]),
+            ("Система","System",[("WebGLEnabled","WebGL","WebGL",True),("ScrollAnimatorEnabled","Плавная прокрутка","Smooth scrolling",True),("PdfViewerEnabled","Открывать PDF в браузере","Open PDFs in browser",True),("ErrorPageEnabled","Встроенные страницы ошибок","Built-in error pages",True),("spell","Проверка орфографии","Spell check",False),("shortcuts","Ярлыки новой вкладки","New tab shortcuts",True)])]:
+            pane=QWidget()
+            self.sections.addTab(pane,en if LANG else ru)
+            group=QVBoxLayout(pane)
+            for key,ru_label,en_label,default in opts:
+                box=Switch(en_label if LANG else ru_label)
+                box.setChecked(self.pref(key,default))
+                group.addWidget(box)
+                self.options[key]=box
+            if en=="Data":
+                for ru_label,en_label,fn in [("Очистить кэш","Clear cache",lambda:browser.engine.clearHttpCache()),("Удалить cookies","Delete cookies",lambda:browser.engine.cookieStore().deleteAllCookies()),("Очистить историю","Clear history",lambda:browser.clear())]:
+                    b=QPushButton(en_label if LANG else ru_label)
+                    b.clicked.connect(lambda _,f=fn,t=b.text(): f() if t in ("Очистить историю","Clear history") or QMessageBox.question(self,"chrust",t+"?")==QMessageBox.Yes else None)
+                    group.addWidget(b)
+            group.addStretch()
+        pane=QWidget()
+        self.sections.addTab(pane,"Downloads" if LANG else "Загрузки")
+        group=QVBoxLayout(pane)
+        self.paths.setText(self.pref("path",QStandardPaths.writableLocation(QStandardPaths.DownloadLocation)))
+        pick=QPushButton("Choose folder" if LANG else "Выбрать папку")
+        pick.clicked.connect(lambda: self.paths.setText(QFileDialog.getExistingDirectory(self,"chrust",self.paths.text()) or self.paths.text()))
+        self.options["ask"]=Switch("Ask where to save files" if LANG else "Спрашивать, куда сохранить файл")
+        self.options["ask"].setChecked(self.pref("ask",True))
+        for w in (self.paths,pick,self.options["ask"]):group.addWidget(w)
+        group.addStretch()
+        self.values={k:w.isChecked() for k,w in self.options.items()}
+        self.folder=self.paths.text()
+        self.quick=json.loads(self.pref("quick09","null"))
+        if self.quick is None:
+            self.quick=[["Gmail","https://mail.google.com/"],["YouTube","https://www.youtube.com/"],["Maps" if LANG else "Карты","https://maps.google.com/"],["Drive" if LANG else "Диск","https://drive.google.com/"]]
+        if self.store:
+            for k in ("enabled","auto","exclusive","server"):self.store.remove(k)
         save = QPushButton(("Apply" if LANG else "Применить"))
         save.clicked.connect(self.apply)
         save.setObjectName("primary")
@@ -508,108 +298,69 @@ class Network(QDialog):
         actions.addWidget(cancel)
         actions.addWidget(save)
         outer.addLayout(actions)
-        if self.store:
-            self.raw = self.store.value("server", "")
-            if self.store.value("enabled", False, type=bool) and endpoint(self.raw):
-                self.route(True, self.raw)
+    def pref(self,k,v):
+        return self.store.value(k,v,type=type(v)) if self.store else v
 
-    def reset_address(self, exclusive):
-        if exclusive and any(self.address.text().strip() == raw for _,raw in SERVERS):
-            self.address.clear()
-            self.address.setFocus()
-
-    def mode(self, exclusive):
-        self.automatic.setEnabled(not exclusive)
-        if exclusive:
-            self.automatic.setChecked(False)
-        self.personal_hint.setVisible(exclusive)
-        self.public_hint.setVisible(not exclusive)
-        self.pool.items.setVisible(not exclusive)
-        self.pool.best.setVisible(not exclusive)
-        self.pool.refresh_btn.setVisible(not exclusive)
-        if exclusive:
-            self.pool.result.setText("Test this address before applying" if LANG else "Проверьте адрес перед применением")
-        elif not self.pool.pending:
-            count = sum(raw in self.pool.good for _,raw in SERVERS)
-            self.pool.result.setText(f"Verified · {count} of 10" if LANG else f"Проверено и доступно · {count} из 10")
-
-    def schedule(self):
-        if self.auto and not self.exclusive and not self.timer.isActive():
-            self.timer.start()
-            QTimer.singleShot(3000, lambda: self.auto and self.pool.refresh())
-        elif not self.auto or self.exclusive:
-            self.timer.stop()
-
-    def route(self, enabled, raw):
+    def update_engine(self):
+        from PySide6.QtWebEngineCore import QWebEngineSettings as S
+        p=self.parent().engine
+        for key,val in self.values.items():
+            attr=getattr(S.WebAttribute,key,None)
+            if attr is not None:p.settings().setAttribute(attr,val)
+        p.settings().setFontSize(S.DefaultFontSize,int(self.fontsize.currentText()))
+        p.setSpellCheckEnabled(self.values["spell"])
+        p.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.AllowPersistentCookies if self.values["cookies"] and self.store else QWebEngineProfile.PersistentCookiesPolicy.NoPersistentCookies)
+        p.cookieStore().setCookieFilter(lambda req,block=self.values["third"]: not (block and req.thirdParty))
+    def route(self,enabled,raw):
         from PySide6.QtNetwork import QNetworkProxyFactory
-        proxy = self.original
+        QNetworkProxyFactory.setUseSystemConfiguration(False)
+        proxy=QNetworkProxy(QNetworkProxy.NoProxy)
         if enabled:
-            QNetworkProxyFactory.setUseSystemConfiguration(False)
-            scheme, host, port = endpoint(raw)
-            kind = QNetworkProxy.Socks5Proxy if scheme == "socks5" else QNetworkProxy.HttpProxy
-            proxy = QNetworkProxy(kind, host, port)
-        if not enabled and self.system_mode:
-            QNetworkProxyFactory.setUseSystemConfiguration(True)
-        else:
-            QNetworkProxy.setApplicationProxy(proxy)
-        self.active, self.raw = enabled, raw
-        self.button.setToolTip((("Configured proxy" if LANG else "Заданный прокси") + " · " + raw) if enabled else ("Settings" if LANG else "Настройки"))
-        if hasattr(self.parent(), "engine"):
-            self.probe = QWebEnginePage(self.parent().engine, self)
-            self.probe.loadFinished.connect(self.probe.deleteLater)
-            self.probe.setUrl(QUrl("http://127.0.0.1:0/"))
-        self.button.setText(("Proxy" if LANG else "Прокси") if enabled else "")
-        self.button.setObjectName("proxyOn" if enabled else "proxyOff")
-
+            assert raw.startswith("socks5://127.0.0.1:")
+            proxy=QNetworkProxy(QNetworkProxy.Socks5Proxy,"127.0.0.1",int(raw.rsplit(":",1)[1]))
+        QNetworkProxy.setApplicationProxy(proxy)
+        self.active,self.raw=enabled,raw
+        self.vpn_button.setStyleSheet("color:#13b982; font-weight:700" if enabled else "")
+        self.probe=QWebEnginePage(self.parent().engine,self)
+        self.probe.loadFinished.connect(self.probe.deleteLater)
+        self.probe.setUrl(QUrl("http://127.0.0.1:0/"))
     def apply(self):
-        if self.vpn_running:
-            if self.sections.currentIndex() != 2:
-                QMessageBox.information(self, "VPN", "Disconnect VPN before changing settings." if LANG else "Перед изменением настроек отключи VPN.")
-                return
+        if self.sections.currentIndex()==1:
             self.accept()
             return
-        raw = self.address.text().strip()
-        enabled = self.switch.isChecked()
-        if enabled and not raw and not self.custom.isChecked():
-            self.pool.fastest()
+        if self.startup.currentIndex()==2 and not site(self.starturl.text()):
+            QMessageBox.warning(self,"chrust","Invalid URL" if LANG else "Проверь адрес страницы запуска")
             return
-        if enabled and not endpoint(raw):
-            QMessageBox.warning(self, ("Check address" if LANG else "Проверьте адрес"), ("Example format — socks5://127.0.0.1:1080 or http://proxy.example:8080" if LANG else "Пример формата — socks5://127.0.0.1:1080 или http://proxy.example:8080"))
-            return
-        if (enabled, raw) != (self.active, self.raw):
-            self.route(enabled, raw)
-        self.engine_name = self.provider.currentText()
-        self.lang = self.language.currentIndex()
-        self.dark, self.zoom = self.night.isChecked(), int(self.scale.currentText()[:-1])
-        self.exclusive = self.custom.isChecked()
-        self.auto = self.automatic.isChecked() and not self.exclusive
-        if self.exclusive:
-            self.pool.cancel_checks()
-        self.schedule()
-        self.parent().configure()
+        self.values={k:w.isChecked() for k,w in self.options.items()}
+        self.folder=self.paths.text()
+        self.engine_name=self.provider.currentText()
+        self.lang=self.language.currentIndex()
+        self.dark,self.zoom=self.night.isChecked(),int(self.scale.currentText()[:-1])
         if self.store:
-            for k, v in [("search", self.engine_name), ("dark", self.dark), ("zoom", self.zoom),
-                         ("auto", self.auto), ("exclusive", self.exclusive), ("lang", self.lang)]:
-                self.store.setValue(k, v)
-            self.store.setValue("server", raw)
-            self.store.setValue("enabled", enabled)
+            for k,v in dict(self.values,search=self.engine_name,lang=self.lang,dark=self.dark,zoom=self.zoom,path=self.folder,fontsize=int(self.fontsize.currentText()),startup=self.startup.currentIndex(),starturl=self.starturl.text()).items(): self.store.setValue(k,v)
             self.store.sync()
+        self.update_engine()
+        self.parent().configure()
         self.accept()
-
-    def edit(self, suggest=False):
-        caption(self, self.dark)
+    def edit(self,suggest=False):
+        caption(self,self.dark)
         self.sections.setCurrentIndex(int(suggest))
         self.language.setCurrentIndex(self.lang)
         self.provider.setCurrentText(self.engine_name)
         self.scale.setCurrentText(f"{self.zoom}%")
         self.night.setChecked(self.dark)
-        self.custom.setChecked(self.exclusive)
-        self.automatic.setChecked(self.auto)
-        self.mode(self.exclusive)
-        self.address.setText(self.raw)
-        self.switch.setChecked(suggest or self.active)
-        return self.exec() == QDialog.Accepted
+        for k,w in self.options.items():w.setChecked(self.values[k])
+        self.paths.setText(self.folder)
+        self.startup.setCurrentIndex(self.pref("startup",0))
+        self.starturl.setText(self.pref("starturl",""))
+        self.fontsize.setCurrentText(str(self.pref("fontsize",16)))
+        return self.exec()==QDialog.Accepted
 
+def site(value):
+    value=value.strip()
+    if not value or any(c.isspace() for c in value):return None
+    u=QUrl(value if "://" in value else "https://"+value)
+    if u.isValid() and u.scheme() in ("https","http") and u.host() and not u.userInfo() and ("." in u.host() or u.host()=="localhost"):return u.toString()
 
 class Failure(QWidget):
     def __init__(self, tab, browser):
@@ -663,11 +414,9 @@ class Failure(QWidget):
                 text += f"\n\nВ списке AntiFilter найден домен {match}. Это не доказывает причину сбоя."
             if possible:
                 text += ("\n\nNetwork restrictions are possible. " if LANG else "\n\nВозможна сетевая блокировка. ")
-                text += (("Proxy enabled. Check its settings." if LANG else "Прокси включён. Проверьте его настройки.") if browser.network.active
-                         else ("Try connecting through a trusted proxy." if LANG else "Попробуйте включить обход через доверенный прокси."))
             self.details.setText(text)
             self.offer.setVisible(possible)
-            self.offer.setText(("Check proxy settings" if LANG else "Проверить настройки прокси") if browser.network.active else ("Enable proxy and retry…" if LANG else "Включить обход и повторить…"))
+            self.offer.setText("VPN")
             self.setGeometry(tab.rect())
             self.show()
             self.raise_()
@@ -709,6 +458,14 @@ class Tab(QWidget):
         self.stack = QStackedLayout(self)
         self.view = QWebEngineView(self)
         self.view.setPage(QWebEnginePage(browser.engine, self.view))
+        def fullscreen(req):
+            if req.toggleOn() and QMessageBox.question(self,"chrust",req.origin().host()+(" • Fullscreen?" if LANG else " • Разрешить полный экран?"))!=QMessageBox.Yes:
+                req.reject()
+                return
+            req.accept()
+            if req.toggleOn():browser.showFullScreen()
+            else:browser.showNormal()
+        self.view.page().fullScreenRequested.connect(fullscreen)
         for name in ("url","page","title","setUrl","setZoomFactor","urlChanged","loadFinished",
                      "titleChanged","iconChanged","back","forward","reload"):
             setattr(self, name, getattr(self.view, name))
@@ -746,19 +503,11 @@ class Tab(QWidget):
             action(browser, "go", -1)
 
         search.returnPressed.connect(submit)
-        links = QHBoxLayout()
-        links.addStretch()
-        links.setSpacing(12)
-        for name, url in [("Gmail", "https://mail.google.com/"), ("YouTube", "https://www.youtube.com/"),
-                          (("Maps" if LANG else "Карты"), "https://maps.google.com/"), (("Drive" if LANG else "Диск"), "https://drive.google.com/")]:
-            button = QPushButton("  " + name)
-            button.setObjectName("quick")
-            button.setCursor(Qt.PointingHandCursor)
-            button.setIcon(shortcut_icon(url))
-            button.clicked.connect(lambda checked=False, u=url: self.setUrl(QUrl(u)))
-            links.addWidget(button)
-        links.addStretch()
-        layout.addLayout(links)
+        from PySide6.QtWidgets import QGridLayout
+        shortcuts=QWidget()
+        self.links=QGridLayout(shortcuts)
+        self.links.setSpacing(10)
+        layout.addWidget(shortcuts,alignment=Qt.AlignHCenter)
         if browser.data.session:
             restore = QPushButton(("Restore session" if LANG else "Открыть прошлый сеанс"))
             restore.clicked.connect(browser.restore)
@@ -769,7 +518,72 @@ class Tab(QWidget):
         self.urlChanged.connect(lambda url: self.stack.setCurrentIndex(int(not url.isEmpty())))
         self.view.loadStarted.connect(lambda: self.stack.setCurrentIndex(1))
 
+    def shortcuts(self,browser):
+        net=browser.network
+        while self.links.count():
+            old=self.links.takeAt(0).widget()
+            old.hide()
+            old.deleteLater()
+        if not net.values["shortcuts"]:return
+        for i,(name,url) in enumerate(net.quick+[["＋",""]]):
+            b=QPushButton(name.replace("&","&&"))
+            b.setObjectName("quick")
+            b.setCursor(Qt.PointingHandCursor)
+            b.setMaximumWidth(146)
+            b.setToolTip(url or ("Add shortcut" if LANG else "Добавить ярлык"))
+            if url:
+                if QUrl(url).host() in ("www.youtube.com","maps.google.com","drive.google.com","mail.google.com"):b.setIcon(shortcut_icon(url))
+                b.clicked.connect(lambda _,u=url:self.setUrl(QUrl(u)))
+                b.setContextMenuPolicy(Qt.CustomContextMenu)
+                b.customContextMenuRequested.connect(lambda pos,j=i,w=b:self.change(browser,j,w.mapToGlobal(pos)))
+            else:
+                b.clicked.connect(lambda:self.change(browser))
+            self.links.addWidget(b,i//5,i%5,Qt.AlignCenter)
+
+    def change(self,browser,index=None,pos=None):
+        net=browser.network
+        remove=False
+        if index is not None:
+            menu=QMenu(self)
+            edit=menu.addAction("Edit" if LANG else "Изменить")
+            delete=menu.addAction("Remove" if LANG else "Удалить")
+            choice=menu.exec(pos)
+            if choice is None:return
+            remove=choice==delete
+        if remove:
+            net.quick.pop(index)
+        else:
+            d=QDialog(self)
+            d.setWindowTitle("Shortcut" if LANG else "Ярлык сайта")
+            f=QFormLayout(d)
+            name,domain=QLineEdit(),QLineEdit()
+            name.setMaxLength(32)
+            domain.setPlaceholderText("example.org")
+            if index is not None:
+                name.setText(net.quick[index][0])
+                domain.setText(net.quick[index][1])
+            f.addRow("Name" if LANG else "Название",name)
+            f.addRow("Domain or URL" if LANG else "Домен или URL",domain)
+            save=QPushButton("Save" if LANG else "Сохранить")
+            save.setObjectName("primary")
+            f.addRow(save)
+            def validate():
+                save.setEnabled(bool(name.text().strip() and site(domain.text())))
+            name.textChanged.connect(validate)
+            domain.textChanged.connect(validate)
+            validate()
+            save.clicked.connect(d.accept)
+            if not d.exec():return
+            item=[name.text().strip(),site(domain.text())]
+            if index is None:net.quick.append(item)
+            else:net.quick[index]=item
+        if net.store:
+            net.store.setValue("quick09",json.dumps(net.quick))
+            net.store.sync()
+        for i in range(browser.tabs.count()):browser.tabs.widget(i).shortcuts(browser)
+
     def configure(self, browser):
+        self.shortcuts(browser)
         word = browser.network.engine_name
         color = "#a7afff" if browser.network.dark else "#4857d6"
         self.logo.setText(f'<span style="font-size:55px;font-weight:600">ch<span style="color:{color}">rust</span></span>')
@@ -809,7 +623,9 @@ class Downloads(QDockWidget):
         self.setVisible(not self.isVisible())
 
     def choose(self, suggested):
-        folder = QStandardPaths.writableLocation(QStandardPaths.DownloadLocation)
+        net=self.parent().network
+        folder=net.folder
+        if not net.values["ask"] and Path(folder).is_dir() and not (Path(folder)/suggested).exists():return str(Path(folder)/suggested)
         return QFileDialog.getSaveFileName(self, ("Save file" if LANG else "Сохранить файл"), str(Path(folder)/suggested))[0]
 
     def request(self, job):
@@ -859,6 +675,7 @@ class Browser(QMainWindow):
         self.new_title = ("New tab" if LANG else "Новая вкладка")
         self.network = Network(self, None if private else folder)
         self.engine = QWebEngineProfile(self) if private else QWebEngineProfile.defaultProfile()
+        self.network.update_engine()
         self.setWindowTitle(("chrust · Private window" if LANG else "chrust · Приватное окно") if private else ("chrust" if LANG else "chrust"))
         self.resize(1160, 780)
         self.tabs = QTabWidget()
@@ -908,6 +725,7 @@ class Browser(QMainWindow):
         button.setToolTip(("Downloads (Ctrl+J)" if LANG else "Загрузки (Ctrl+J)"))
         button.clicked.connect(self.downloads.toggle)
         bar.addWidget(button)
+        bar.addWidget(self.network.vpn_button)
         bar.addWidget(self.network.button)
         self.library = QMenu(self)
         self.library.aboutToShow.connect(self.populate)
@@ -925,6 +743,12 @@ class Browser(QMainWindow):
                 lambda cmd=cmd: action(self, cmd, -1))
         self.configure()
         action(self, "new", -1)
+        if self.network.startup.currentIndex()==1 and self.data.session:
+            self.tabs.currentWidget().setUrl(QUrl(self.data.session[0]))
+            for u in self.data.session[1:]:self.open_url(u)
+        elif self.network.startup.currentIndex()==2:
+            u=site(self.network.starturl.text())
+            if u:self.tabs.currentWidget().setUrl(QUrl(u))
 
     def configure(self):
         dark = self.network.dark
@@ -934,7 +758,7 @@ class Browser(QMainWindow):
             button = getattr(self, key)
             button.setText("")
             button.setIcon(symbol(key, dark))
-        self.network.button.setText(("Proxy" if LANG else "Прокси") if self.network.active else "")
+        self.network.button.setText("")
         self.network.button.setIcon(symbol("settings", dark, self.network.active))
         self.download_button.setIcon(symbol("save", dark))
         self.more.setIcon(symbol("menu", dark))
@@ -1005,7 +829,7 @@ class Browser(QMainWindow):
 
     def closeEvent(self, event):
         urls = [self.tabs.widget(i).url().toString() for i in range(self.tabs.count())]
-        self.save(self.data.remember, urls)
+        self.save(self.data.remember, urls if self.network.values["history"] else [])
         super().closeEvent(event)
 
     def make_page(self):
@@ -1021,7 +845,7 @@ class Browser(QMainWindow):
                 self.refresh()
 
         def finished(ok):
-            if ok:
+            if ok and self.network.values["history"]:
                 self.save(self.data.visit, page.url().toString(), page.title())
             if page == self.tabs.currentWidget() and not self.address.isModified():
                 self.refresh()
@@ -1069,22 +893,32 @@ if os.name == "nt":
 window = Browser()
 window.show()
 if os.getenv("CHRUST_TEST"):
-    for en in (0,1):
-        assert status_label(False, True, 9999, en) in ("Timed out", "Нет ответа")
-        assert status_label(True, False, 32, en).startswith(("Working", "Работает"))
     assert not app.windowIcon().isNull()
-    assert len(SERVERS) == len(set(SERVERS)) == 10
-    assert all(endpoint(server) for _,server in SERVERS)
-    assert window.network.timer.interval() == 3600000
     assert window.provider == "Google" and window.strip.count() == 1
-    assert not window.network.timer.isActive()
     assert window.new_title == ("New tab" if LANG else "Новая вкладка")
-    window.network.auto = True
-    window.network.schedule()
-    assert window.network.timer.isActive()
-    window.network.auto = False
-    window.network.schedule()
     page = window.tabs.currentWidget()
+    def add_sample():
+        dialog=QApplication.activeModalWidget()
+        fields=dialog.findChildren(QLineEdit)
+        fields[0].setText("Sample")
+        fields[1].setText("example.org")
+        dialog.findChild(QPushButton).click()
+    QTimer.singleShot(30,add_sample)
+    page.change(window)
+    assert window.network.quick[-1]==["Sample","https://example.org"]
+    assert json.loads(window.network.store.value("quick09"))[-1][0]=="Sample"
+    assert page.links.count()==6
+    from nacl.public import PublicKey,SealedBox
+    pair_test=Pair()
+    raw=base64.urlsafe_b64decode(pair_test.arg+"==")
+    token=base64.urlsafe_b64encode(SealedBox(PublicKey(raw[2:])).encrypt(json.dumps(["https://example.org/test",time.time()+300]).encode())).decode()
+    url_test="chrust://activate/"+str(int.from_bytes(raw[:2],"big"))+"."+token
+    if os.name=="nt":
+        subprocess.run([str(Path.cwd()/"chrust.exe"),url_test],timeout=10,check=True)
+    else:
+        assert forward(url_test)
+    assert pair_test.result.get(timeout=2)[0]=="https://example.org/test"
+    pair_test.close()
     from http.server import BaseHTTPRequestHandler, HTTPServer
     from threading import Thread
 
@@ -1174,29 +1008,17 @@ if os.getenv("CHRUST_TEST"):
             assert test.failure.isVisible(), test.failure.details.text()
             assert "451" in test.failure.details.text() and test.failure.offer.isVisible()
             net = window.network
-            net.scale.setCurrentText("100%")
-            net.address.setText(url.rstrip("/"))
-            net.switch.setChecked(True)
-            net.apply()
-            test.loadFinished.connect(routed)
-            QTimer.singleShot(600, lambda: test.setUrl(QUrl("http://iskra.test/check")))
-
-        def routed(ok):
-            assert ok and server.proxied
-            assert not test.failure.isVisible()
-            test.loadFinished.disconnect(routed)
-            net = window.network
-            net.custom.setChecked(True)
-            net.address.setText(f"socks5://127.0.0.1:{socks.server_address[1]}")
-            net.apply()
-            assert net.exclusive and not net.timer.isActive()
+            assert not hasattr(net,"pool") and site("example.org")=="https://example.org"
+            assert not site("javascript:alert(1)")
+            key=Pair()
+            key.close()
+            net.route(True,f"socks5://127.0.0.1:{socks.server_address[1]}")
             test.loadFinished.connect(socks_done)
             QTimer.singleShot(800, lambda: test.setUrl(QUrl("http://chrust.test/verify")))
 
         def socks_done(ok):
             assert ok and socks.received
-            window.network.switch.setChecked(False)
-            window.network.apply()
+            window.network.route(False,"")
             action(window, "close", -1)
             finish()
 

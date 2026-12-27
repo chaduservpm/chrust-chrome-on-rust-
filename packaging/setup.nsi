@@ -1,12 +1,12 @@
 Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
-Name "chrust 0.8"
-OutFile "/workspace/chrust-0.8-Setup-x64.exe"
+Name "chrust 0.9"
+OutFile "/workspace/chrust-0.9-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\chrust"
 RequestExecutionLevel user
 SetCompressor zlib
-BrandingText "chrust   /   0.8"
+BrandingText "chrust   /   0.9"
 ManifestDPIAware true
 !define MUI_ICON "../assets/chrust.ico"
 !define MUI_UNICON "../assets/chrust.ico"
@@ -58,12 +58,15 @@ FunctionEnd
 Section
 SetOutPath "$INSTDIR"
 File /r "/tmp/setup/*"
+WriteRegStr HKCU "Software\Classes\chrust" "" "URL:chrust VPN"
+WriteRegStr HKCU "Software\Classes\chrust" "URL Protocol" ""
+WriteRegStr HKCU "Software\Classes\chrust\shell\open\command" "" '"$INSTDIR\chrust.exe" "%1"'
 WriteUninstaller "$INSTDIR\Uninstall.exe"
 WriteRegStr HKCU "Software\chrust" "InstallerLanguage" "$LANGUAGE"
 CreateShortCut "$DESKTOP\chrust.lnk" "$INSTDIR\chrust.exe"
 CreateShortCut "$SMPROGRAMS\chrust.lnk" "$INSTDIR\chrust.exe"
 WriteRegStr HKCU "${REG}" "DisplayName" "chrust"
-WriteRegStr HKCU "${REG}" "DisplayVersion" "0.8.0"
+WriteRegStr HKCU "${REG}" "DisplayVersion" "0.9.0"
 WriteRegStr HKCU "${REG}" "DisplayIcon" "$INSTDIR\chrust.exe"
 WriteRegStr HKCU "${REG}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd
@@ -71,6 +74,7 @@ Function un.onInit
   !insertmacro MUI_UNGETLANGUAGE
 FunctionEnd
 Section "Uninstall"
+DeleteRegKey HKCU "Software\Classes\chrust"
 Delete "$DESKTOP\chrust.lnk"
 Delete "$SMPROGRAMS\chrust.lnk"
 DeleteRegKey HKCU "${REG}"

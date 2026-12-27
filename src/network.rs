@@ -1,22 +1,4 @@
 use pyo3::prelude::*;
-use url::Url;
-
-#[pyfunction]
-pub fn endpoint(raw: &str) -> Option<(String, String, u16)> {
-    let raw = raw.trim();
-    let (scheme, authority) = raw.split_once("://")?;
-    if !matches!(scheme, "http" | "socks5")
-        || authority.contains(['@', '/', '?', '#', '\\'])
-        || raw.contains(char::is_whitespace)
-    {
-        return None;
-    }
-    let u = Url::parse(raw).ok()?;
-    let port = u.port_or_known_default()?;
-    let host = u.host_str()?.trim_matches(['[', ']']);
-    (port > 0 && !host.is_empty()).then(|| (scheme.into(), host.into(), port))
-}
-
 #[pyfunction]
 pub fn diagnosis(domain: &str, code: i32) -> (&'static str, bool) {
     match code {
@@ -38,7 +20,7 @@ pub fn diagnosis(domain: &str, code: i32) -> (&'static str, bool) {
             false,
         ),
         -130 | -111 | -115 | -127 => (
-            "Не удалось подключиться через прокси. Проверьте адрес, порт и доступность сервера.",
+            "Не удалось подключиться к серверу. Проверьте настройки VPN.",
             true,
         ),
         -106 => (
@@ -62,18 +44,6 @@ pub fn diagnosis(domain: &str, code: i32) -> (&'static str, bool) {
             "Соединение прервано. Проверьте интернет и доступность других сайтов.",
             true,
         ),
-    }
-}
-#[test]
-fn validate() {
-    assert_eq!(endpoint("socks5://127.0.0.1:1080").unwrap().2, 1080);
-    for s in [
-        "http://user@host:80",
-        "socks5://host:0",
-        "http://host/path",
-        "https://host:80",
-    ] {
-        assert!(endpoint(s).is_none());
     }
 }
 #[test]
