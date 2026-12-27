@@ -449,6 +449,7 @@ class Network(QDialog):
         general, proxies = QWidget(), QWidget()
         self.sections.addTab(general, ("General" if LANG else "Основные"))
         self.sections.addTab(proxies, ("Proxy" if LANG else "Прокси"))
+        vpn_tab(self,LANG)
         form = QFormLayout(general)
         form.setSpacing(18)
         self.provider = QComboBox()
@@ -561,6 +562,12 @@ class Network(QDialog):
         self.button.setObjectName("proxyOn" if enabled else "proxyOff")
 
     def apply(self):
+        if self.vpn_running:
+            if self.sections.currentIndex() != 2:
+                QMessageBox.information(self, "VPN", "Disconnect VPN before changing settings." if LANG else "Перед изменением настроек отключи VPN.")
+                return
+            self.accept()
+            return
         raw = self.address.text().strip()
         enabled = self.switch.isChecked()
         if enabled and not raw and not self.custom.isChecked():

@@ -104,7 +104,8 @@ fn main() -> PyResult<()> {
         globals.set_item("Profile", py.get_type::<profile::Profile>())?;
         globals.set_item("action", wrap_pyfunction!(action, py)?)?;
         py.run(
-            &std::ffi::CString::new(include_str!("ui.py")).unwrap(),
+            &std::ffi::CString::new(concat!(include_str!("vpn.py"), "\n", include_str!("ui.py")))
+                .unwrap(),
             Some(&globals),
             None,
         )
