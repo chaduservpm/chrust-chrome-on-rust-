@@ -1,4 +1,5 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+mod activation;
 mod download;
 mod memory;
 mod network;
@@ -104,6 +105,14 @@ fn main() -> PyResult<()> {
     std::env::set_current_dir(std::env::current_exe()?.parent().unwrap())?;
     Python::with_gil(|py| {
         let globals = PyDict::new(py);
+        globals.set_item(
+            "activation_file",
+            wrap_pyfunction!(activation::activation_file, py)?,
+        )?;
+        globals.set_item(
+            "verify_confirmation",
+            wrap_pyfunction!(activation::verify_confirmation, py)?,
+        )?;
         globals.set_item("diagnosis", wrap_pyfunction!(network::diagnosis, py)?)?;
         globals.set_item("filename", wrap_pyfunction!(download::filename, py)?)?;
         globals.set_item("progress", wrap_pyfunction!(download::progress, py)?)?;

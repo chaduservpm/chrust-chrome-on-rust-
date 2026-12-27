@@ -948,9 +948,11 @@ if os.getenv("CHRUST_TEST"):
     from nacl.public import PublicKey,SealedBox
     pair_test=Pair(window.network.store)
     raw=base64.urlsafe_b64decode(pair_test.arg[2:]+"=")
-    payload=[raw[32:].hex(),"https://example.org/test",time.time()+500,time.time()+300]
-    token="CH1-"+base64.urlsafe_b64encode(SealedBox(PublicKey(raw[:32])).encrypt(json.dumps(payload).encode())).decode().rstrip("=")
-    assert pair_test.accept(token)[0]==payload[1]
+    payload=["CHRUST-10",raw[32:].hex(),"https://example.org/test",int(time.time())+500,int(time.time())+300]
+    token="CH2-"+base64.urlsafe_b64encode(SealedBox(PublicKey(raw[:32])).encrypt(json.dumps(payload).encode())).decode().rstrip("=")
+    grant=Path(os.environ["XDG_DATA_HOME"])/"test.chrustvpn"
+    grant.write_text(token)
+    assert pair_test.accept(activation_file(grant,"CHRUST-10"))[0]==payload[2]
     for other in (pair_test,Pair(window.network.store)):
         try:other.accept(token)
         except Exception:pass

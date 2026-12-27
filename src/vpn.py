@@ -18,14 +18,13 @@ class Pair:
         else:seed=os.urandom(32)
         self.key=PrivateKey(seed)
         self.nonce=os.urandom(12)
-        self.arg="K1"+base64.urlsafe_b64encode(bytes(self.key.public_key)+self.nonce).decode().rstrip("=")
+        self.arg="K2"+base64.urlsafe_b64encode(bytes(self.key.public_key)+self.nonce).decode().rstrip("=")
         self.end=time.monotonic()+300
     def accept(self,token):
         from nacl.public import SealedBox
-        if not self.key or time.monotonic()>self.end or not token.startswith("CH1-"):raise ValueError()
+        if not self.key or time.monotonic()>self.end or not token.startswith("CH2-"):raise ValueError()
         clear=SealedBox(self.key).decrypt(base64.urlsafe_b64decode(token[4:]+"==="))
-        nonce,url,expires,deadline=json.loads(clear)
-        if nonce!=self.nonce.hex() or min(deadline,expires)<=time.time() or not url.startswith("https://"):raise ValueError()
+        url,expires=verify_confirmation(clear,self.nonce.hex())
         self.close()
         return url,expires
     def close(self):
@@ -106,13 +105,13 @@ def vpn_tab(net,lang):
     info.setObjectName("vpnHelp")
     info.setAlignment(Qt.AlignCenter)
     layout.addWidget(info)
-    login=QPushButton(tr('Получить ключ в Telegram','Get key via Telegram'))
+    login=QPushButton(tr('Подтвердить в Telegram','Confirm via Telegram'))
     login.setObjectName('primary')
     layout.addWidget(login)
-    paste=QLineEdit()
-    paste.setPlaceholderText(tr("Вставь ключ CH1-…","Paste your CH1-… key"))
-    paste.setEchoMode(QLineEdit.Password)
-    activate=QPushButton(tr("Активировать ключ","Activate key"))
+    paste=QLineEdit("CHRUST-10")
+    paste.setPlaceholderText(tr("Код подписки","Plan code"))
+    paste.setMaxLength(32)
+    activate=QPushButton(tr("Открыть файл .chrustvpn","Open .chrustvpn file"))
     activate.setObjectName("primary")
     choices=QComboBox()
     choices.setObjectName('location')
@@ -155,9 +154,9 @@ def vpn_tab(net,lang):
         except Exception as exc:
             info.setText(type(exc).__name__+' • '+tr('Не удалось начать вход. Проверь установку.','Cannot start login. Check installation.'))
             return
-        paste.clear()
+        paste.setText("CHRUST-10")
         paste.show()
-        info.setText(tr('Нажми «Запустить» в Telegram. Вставь одноразовый ключ в течение 5 минут, не закрывая chrust.','Press Start in Telegram and paste your one-time key here within 5 minutes.'))
+        info.setText(tr("Нажми «Запустить» в @chrustvpnbot. Сохрани файл из ответа и открой его здесь в течение 5 минут. Не открывай файлы из других чатов.","Press Start in @chrustvpnbot. Save its reply file and open it here within 5 minutes. Never import files from other chats."))
         activate.show()
         paste.setFocus()
         QDesktopServices.openUrl(QUrl('https://t.me/chrustvpnbot?start='+pair.arg))
@@ -172,9 +171,11 @@ def vpn_tab(net,lang):
         nonlocal pair
         if not pair:return
         try:
-            url,expiry=pair.accept(paste.text().strip())
+            path=QFileDialog.getOpenFileName(tab,"chrust VPN","","chrust VPN (*.chrustvpn)")[0]
+            if not path or not pair:return
+            url,expiry=pair.accept(activation_file(path,paste.text()))
         except Exception:
-            info.setText(tr('Ключ недействителен, уже использован или выдан другому запросу.','Invalid key, already used or issued for a different request.'))
+            info.setText(tr('Проверь код и файл. Подтверждение действует только для текущего запроса.','Check the plan and use the file for this request.'))
             return
         pair=None
         paste.clear()
