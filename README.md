@@ -1,6 +1,6 @@
 # Искра 0.5
 
-[Скачать установщик для Windows x64](https://github.com/sad1devdiscord-tech/chromerust/releases/download/v0.5.0/Iskra-0.5-Setup-x64.exe)
+[Скачать тестовый установщик RC1 для Windows x64](https://github.com/sad1devdiscord-tech/chromerust/releases/download/v0.5.0-rc1/Iskra-0.5-Setup-x64.exe)
 
 Предварительная сборка без цифровой подписи. Chrome и Edge устанавливать не требуется. В комплекте Qt WebEngine, PySide6 и CPython. Проверяйте сборку только с тестовыми данными.
 
