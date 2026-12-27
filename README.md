@@ -1,6 +1,6 @@
 # chrust 0.10.1
 
-[Скачать установщик 0.10 для Windows x64](https://github.com/sad1devdiscord-tech/chromerust/releases/download/v0.10.0/chrust-0.10-Setup-x64.exe)
+[Скачать установщик 0.10.1 для Windows x64](https://github.com/chaduservpm/chrust-chrome-on-rust-/releases/download/v0.10.1/chrust-0.10.1-Setup-x64.exe)
 
 Предварительная сборка без цифровой подписи. Chrome и Edge устанавливать не требуется. В комплекте Qt WebEngine, PySide6 и CPython. Проверяйте сборку только с тестовыми данными.
 
