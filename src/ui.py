@@ -151,16 +151,9 @@ class Network(QDialog):
         self.store = QSettings(str(folder/"network.ini"), QSettings.IniFormat) if folder else None
         self.active = False
         self.raw = ""
-        self.button = QPushButton("⚙", browser)
-        self.button.setToolTip(("Settings" if LANG else "Настройки"))
-        self.button.clicked.connect(lambda: self.edit())
         self.setObjectName("settings")
         self.resize(820,636)
         self.sections=None
-        self.vpn_button=QPushButton("VPN")
-        self.vpn_button.setObjectName("vpnChip")
-        self.vpn_button.setMinimumWidth(56)
-        self.vpn_button.clicked.connect(lambda:self.edit(True))
         read_settings(self,bool(LANG),QStandardPaths.writableLocation(QStandardPaths.DownloadLocation))
         self.quick=json.loads(self.pref("quick09","null"))
         if self.quick is None:
@@ -234,7 +227,7 @@ class Network(QDialog):
             proxy=QNetworkProxy(QNetworkProxy.Socks5Proxy,"127.0.0.1",int(raw.rsplit(":",1)[1]))
         QNetworkProxy.setApplicationProxy(proxy)
         self.active,self.raw=enabled,raw
-        self.vpn_button.setStyleSheet("color:#13b982; font-weight:700" if enabled else "")
+        for w in windows:w.vpn_button.setStyleSheet("color:#13b982; font-weight:700" if enabled else "")
         if self.parent()._engine is None:return
         self.probe=QWebEnginePage(self.parent().engine,self)
         self.probe.loadFinished.connect(self.probe.deleteLater)
@@ -247,7 +240,7 @@ class Network(QDialog):
             QMessageBox.warning(self,"chrust","Invalid URL" if LANG else "Проверь адрес страницы запуска")
             return
         if self.parent()._engine is not None:self.update_engine()
-        self.parent().configure()
+        for w in windows:w.configure()
         self.accept()
     def edit(self,suggest=False):
         if self.sections is None:self.build()
@@ -282,7 +275,7 @@ class Failure(QWidget):
             tab.setUrl(self.target)
 
         def configure():
-            if browser.network.edit(True):
+            if tab.browser.network.edit(True):
                 QTimer.singleShot(500, again)
 
         retry.clicked.connect(again)
@@ -302,7 +295,7 @@ class Failure(QWidget):
             reason, possible = diagnosis(info.errorDomain().name, code)
             if LANG:
                 reason = {403: "Access denied. Check sign-in and regional restrictions.", 451: "Unavailable for legal reasons.", 404: "Page not found.", -105: "Check spelling and DNS.", -106: "Check your internet connection.", -118: "Connection timed out."}.get(code, "Check the connection and site address. Do not ignore certificate warnings.")
-            match = browser.domains.match(self.target)
+            match = tab.browser.domains.match(self.target)
             text = f"Не удалось открыть {self.target.host()}\n{info.errorString()} ({code})\n\n{reason}"
             if match:
                 text += f"\n\nВ списке AntiFilter найден домен {match}. Это не доказывает причину сбоя."
@@ -367,6 +360,9 @@ class Strip(QTabBar):
         point=event.position().toPoint()
         idx=self.tabAt(point)
         if idx<0:return
+        if event.button()==Qt.MiddleButton:
+            action(self.owner,"close",idx)
+            return
         if event.button()==Qt.RightButton:
             page=self.owner.tabs.widget(idx)
             if not page:return
@@ -374,7 +370,12 @@ class Strip(QTabBar):
             pin=menu.addAction("Keep active" if LANG else "Не выгружать из памяти")
             pin.setCheckable(True)
             pin.setChecked(page.residency.protected)
-            if menu.exec(event.globalPosition().toPoint())==pin and isValid(page):
+            separate=menu.addAction("Move to new window" if LANG else "Перенести в новое окно")
+            separate.setEnabled(self.count()>1)
+            picked=menu.exec(event.globalPosition().toPoint())
+            if picked==separate and isValid(page):
+                self.owner.detach(self.owner.tabs.indexOf(page),event.globalPosition().toPoint())
+            if picked==pin and isValid(page):
                 page.residency.keep(pin.isChecked())
         elif event.button()==Qt.LeftButton:
             self.press=(idx,point)
@@ -409,10 +410,30 @@ class Strip(QTabBar):
         self.marker.move(self.mapTo(self.owner,QPoint(r.left() if self.dest<idx else r.right()-3,5)))
         self.marker.setVisible(self.dest!=idx)
         self.marker.raise_()
+        if self.outside(point):
+            self.marker.hide()
+            self.ghost.move(self.ghost.x(),max(0,min(self.owner.height()-self.ghost.height(),cursor.y()-18)))
+            self.ghost.setText("↗  "+("New window" if LANG else "Новое окно"))
+        else:
+            self.ghost.setText(self.fontMetrics().elidedText(self.tabText(idx).replace("&&","&"),Qt.ElideRight,self.ghost.width()-34))
+    def outside(self,point):
+        cursor=self.mapTo(self.owner,point)
+        return outside_strip(cursor.x(),point.y(),self.owner.width(),self.height(),self.count())
     def mouseReleaseEvent(self,event):
         move=(self.press[0],self.dest) if self.ghost and self.press else None
         self.end()
         super().mouseReleaseEvent(event)
+        if move:
+            pos=event.globalPosition().toPoint()
+            for w in list(windows):
+                if w!=self.owner and w.isVisible() and w.strip.rect().contains(w.strip.mapFromGlobal(pos)):
+                    if transfer_tab(self.owner,w,move[0]):
+                        w.raise_()
+                        w.activateWindow()
+                        return
+            if self.outside(event.position().toPoint()):
+                self.owner.detach(move[0],pos)
+                return
         if move and max(move)<self.count() and move[0]!=move[1]:
             self.moveTab(*move)
             self.setCurrentIndex(move[1])
@@ -463,8 +484,8 @@ class Tab(QWidget):
                 req.reject()
                 return
             req.accept()
-            if req.toggleOn():browser.showFullScreen()
-            else:browser.showNormal()
+            if req.toggleOn():self.browser.showFullScreen()
+            else:self.browser.showNormal()
         self.page().fullScreenRequested.connect(fullscreen)
         self.page().lifecycleStateChanged.connect(self.lifecycle)
         if self.home:
@@ -534,8 +555,8 @@ class Tab(QWidget):
         layout.addSpacing(18)
 
         def submit():
-            browser.address.setText(search.text())
-            action(browser, "go", -1)
+            self.browser.address.setText(search.text())
+            action(self.browser, "go", -1)
 
         search.returnPressed.connect(submit)
         from PySide6.QtWidgets import QGridLayout
@@ -545,7 +566,7 @@ class Tab(QWidget):
         layout.addWidget(shortcuts,alignment=Qt.AlignHCenter)
         if browser.data.session:
             restore = QPushButton(("Restore session" if LANG else "Открыть прошлый сеанс"))
-            restore.clicked.connect(browser.restore)
+            restore.clicked.connect(lambda:self.browser.restore())
             layout.addWidget(restore, alignment=Qt.AlignCenter)
         layout.addStretch(5)
         self.configure(browser)
@@ -569,9 +590,9 @@ class Tab(QWidget):
                 if QUrl(url).host() in ("www.youtube.com","maps.google.com","drive.google.com","mail.google.com"):b.setIcon(shortcut_icon(url))
                 b.clicked.connect(lambda _,u=url:self.setUrl(QUrl(u)))
                 b.setContextMenuPolicy(Qt.CustomContextMenu)
-                b.customContextMenuRequested.connect(lambda pos,j=i,w=b:self.change(browser,j,w.mapToGlobal(pos)))
+                b.customContextMenuRequested.connect(lambda pos,j=i,w=b:self.change(self.browser,j,w.mapToGlobal(pos)))
             else:
-                b.clicked.connect(lambda:self.change(browser))
+                b.clicked.connect(lambda:self.change(self.browser))
             self.links.addWidget(b,i//5,i%5,Qt.AlignCenter)
 
     def change(self,browser,index=None,pos=None):
@@ -614,7 +635,8 @@ class Tab(QWidget):
         if net.store:
             net.store.setValue("quick09",json.dumps(net.quick))
             net.store.sync()
-        for i in range(browser.tabs.count()):browser.tabs.widget(i).shortcuts(browser)
+        for w in windows:
+            for i in range(w.tabs.count()):w.tabs.widget(i).shortcuts(w)
 
     def configure(self, browser):
         if self.view:
@@ -701,17 +723,32 @@ class Downloads(QDockWidget):
         update()
 
 
+windows=[]
 class Browser(QMainWindow):
     url = QUrl
 
-    def __init__(self):
+    def __init__(self,root=None,empty=False):
         super().__init__()
         private = bool(os.getenv("CHRUST_PRIVATE"))
         folder = Path(os.getenv("XDG_DATA_HOME") or os.getenv("LOCALAPPDATA") or Path.home()/".local/share") / "iskra"
-        self.data = Profile(None if private else folder / "profile.json")
-        self.domains = DomainList()
+        self.root=root or self
+        self.closed_tabs=root.closed_tabs if root else ClosedTabs()
+        self.data = root.data if root else Profile(None if private else folder / "profile.json")
+        self.domains = root.domains if root else DomainList()
         self.new_title = ("New tab" if LANG else "Новая вкладка")
-        self.network = Network(self, None if private else folder)
+        self.network = root.network if root else Network(self, None if private else folder)
+        self.button = QPushButton("⚙", self)
+        self.button.setToolTip(("Settings" if LANG else "Настройки"))
+        self.button.clicked.connect(lambda: self.network.edit())
+        self.vpn_button=QPushButton("VPN")
+        self.vpn_button.setObjectName("vpnChip")
+        self.vpn_button.setMinimumWidth(56)
+        self.vpn_button.clicked.connect(lambda:self.network.edit(True))
+        self.vpn_button.setStyleSheet("color:#13b982; font-weight:700" if self.network.active else "")
+        if root:self.setAttribute(Qt.WA_DeleteOnClose)
+        windows.append(self)
+        QShortcut(QKeySequence("Ctrl+N"),self).activated.connect(self.new_window)
+
         self.private=private
         self._engine=None
         self.sweep=QTimer(self)
@@ -747,7 +784,9 @@ class Browser(QMainWindow):
         self.setCentralWidget(self.tabs)
         build_toolbar(self,strip_layout,Downloads,bool(LANG))
         self.configure()
+        if empty:return
         action(self, "new", -1)
+        if root:return
         if self.network.launch_mode==1 and self.data.session:
             self.restore()
         elif self.network.launch_mode==2:
@@ -765,6 +804,7 @@ class Browser(QMainWindow):
     @property
     def engine(self):
         global QWebEngineView,QWebEnginePage
+        if self.root is not self:return self.root.engine
         if self._engine is not None:return self._engine
         from PySide6.QtWebEngineCore import QWebEngineProfile,QWebEnginePage,QWebEngineScript
         from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -775,8 +815,22 @@ class Browser(QMainWindow):
         script.setWorldId(1)
         script.setSourceCode(guard_script())
         self.engine.scripts().insert(script)
-        self._engine.downloadRequested.connect(self.downloads.request)
+        self._engine.downloadRequested.connect(self.dispatch_download)
         return self._engine
+
+    def dispatch_download(self,job):
+        for w in windows:
+            if any(w.tabs.widget(i).view and w.tabs.widget(i).page()==job.page() for i in range(w.tabs.count())):
+                return w.downloads.request(job)
+        if windows:windows[-1].downloads.request(job)
+
+    def new_window(self):
+        w=Browser(self.root)
+        w.show()
+        w.address.setFocus()
+
+    def detach(self,index,pos):
+        return detach_window(self,index,pos)
 
     def callback(self,command):
         return lambda checked=False:action(self,command,-1)
@@ -817,6 +871,8 @@ class Browser(QMainWindow):
 
     def populate(self):
         self.library.clear()
+        self.library.addAction(("New window   Ctrl+N" if LANG else "Новое окно   Ctrl+N")).triggered.connect(self.new_window)
+        self.library.addAction(("Reopen closed tab   Ctrl+Shift+T" if LANG else "Вернуть вкладку   Ctrl+Shift+T")).triggered.connect(self.callback("reopen"))
         self.library.addAction(("Settings" if LANG else "Настройки")).triggered.connect(lambda: self.network.edit())
         for heading, entries in [(("Bookmarks" if LANG else "Закладки"), self.data.bookmarks),
                                  (("History" if LANG else "История"), self.data.history)]:
@@ -836,35 +892,44 @@ class Browser(QMainWindow):
 
     def clear(self):
         if QMessageBox.question(self, ("chrust" if LANG else "chrust"), ("Delete history and the previous session?" if LANG else "Удалить историю и список прошлого сеанса?")) == QMessageBox.Yes:
+            self.closed_tabs.clear()
             self.save(self.data.clear_history)
 
     def closeEvent(self, event):
         urls = [self.tabs.widget(i).url().toString() for i in range(self.tabs.count())]
-        self.save(self.data.remember, urls if self.network.values["history"] else [])
+        if self in windows:windows.remove(self)
+        if not windows:self.save(self.data.remember, urls if self.network.values["history"] else [])
+        self.sweep.stop()
+        if self.root is self and windows:
+            while self.tabs.count():
+                tab=self.tabs.widget(0)
+                self.tabs.removeTab(0)
+                tab.deleteLater()
+            self.strip.hide()
         super().closeEvent(event)
 
     def make_page(self,pending=None):
         page = Tab(self,pending)
 
         def title(text):
-            i = self.tabs.indexOf(page)
+            i = page.browser.tabs.indexOf(page)
             if i >= 0:
-                self.strip.setTabText(i, text[:32].replace("&", "&&") or ("New tab" if LANG else "Новая вкладка"))
+                page.browser.strip.setTabText(i, text[:32].replace("&", "&&") or ("New tab" if LANG else "Новая вкладка"))
 
         def sync(*args):
-            if page == self.tabs.currentWidget():
-                self.refresh()
+            if page == page.browser.tabs.currentWidget():
+                page.browser.refresh()
 
         def finished(ok):
-            if ok and self.network.values["history"]:
-                self.save(self.data.visit, page.url().toString(), page.title())
-            if page == self.tabs.currentWidget() and not self.address.isModified():
-                self.refresh()
+            if ok and page.browser.network.values["history"]:
+                page.browser.save(page.browser.data.visit, page.url().toString(), page.title())
+            if page == page.browser.tabs.currentWidget() and not page.browser.address.isModified():
+                page.browser.refresh()
 
         def icon(value):
-            i = self.tabs.indexOf(page)
+            i = page.browser.tabs.indexOf(page)
             if i >= 0:
-                self.strip.setTabIcon(i, value)
+                page.browser.strip.setTabIcon(i, value)
         page.iconChanged.connect(icon)
         page.titleChanged.connect(title)
         page.urlChanged.connect(sync)
@@ -914,7 +979,7 @@ if os.getenv("CHRUST_TEST"):
         app.processEvents()
         dest=window.tabs.currentWidget()
         start=strip.tabRect(0).center()
-        end=QPoint(window.width()+100,start.y())
+        end=QPoint(window.width()-40,start.y())
         def send(kind,pos,key,buttons):
             event=QMouseEvent(kind,QPointF(pos),QPointF(strip.mapToGlobal(pos)),key,buttons,Qt.NoModifier)
             QApplication.sendEvent(strip,event)
@@ -925,7 +990,13 @@ if os.getenv("CHRUST_TEST"):
         send(QEvent.MouseButtonRelease,end,Qt.LeftButton,Qt.NoButton)
         assert strip.ghost is None and window.tabs.widget(1)==original
         assert window.tabs.currentWidget()==original and window.tabs.widget(0)==dest
-        action(window,"close",0)
+        start=strip.tabRect(0).center()
+        end=QPoint(start.x(),start.y()+165)
+        send(QEvent.MouseButtonPress,start,Qt.LeftButton,Qt.LeftButton)
+        send(QEvent.MouseMove,end,Qt.NoButton,Qt.LeftButton)
+        send(QEvent.MouseButtonRelease,end,Qt.LeftButton,Qt.NoButton)
+        assert len(windows)==2 and windows[-1].tabs.currentWidget()==dest and dest.browser==windows[-1]
+        windows[-1].close()
         assert window.tabs.currentWidget()==original and window._engine is None
     drag_check()
     window.network.build()
@@ -948,13 +1019,16 @@ if os.getenv("CHRUST_TEST"):
     from nacl.public import PublicKey,SealedBox
     pair_test=Pair(window.network.store)
     raw=base64.urlsafe_b64decode(pair_test.arg[2:]+"=")
-    payload=["CHRUST-10",raw[32:].hex(),"https://example.org/test",int(time.time())+500,int(time.time())+300]
-    token="CH2-"+base64.urlsafe_b64encode(SealedBox(PublicKey(raw[:32])).encrypt(json.dumps(payload).encode())).decode().rstrip("=")
+    payload=["CH-AB12-CD34-EF56",raw[32:].hex(),"https://example.org/test",int(time.time())+500,int(time.time())+300]
+    token="CH3-"+base64.urlsafe_b64encode(SealedBox(PublicKey(raw[:32])).encrypt(json.dumps(payload).encode())).decode().rstrip("=")
     grant=Path(os.environ["XDG_DATA_HOME"])/"test.chrustvpn"
     grant.write_text(token)
-    assert pair_test.accept(activation_file(grant,"CHRUST-10"))[0]==payload[2]
+    try:pair_test.accept(token,"CH-AAAA-BBBB-CCCC")
+    except ValueError:pass
+    else:raise AssertionError("Wrong account code accepted")
+    assert pair_test.accept(activation_file(grant,payload[0]),payload[0])[0]==payload[2]
     for other in (pair_test,Pair(window.network.store)):
-        try:other.accept(token)
+        try:other.accept(token,payload[0])
         except Exception:pass
         else:raise AssertionError("Replayed token")
     if os.name=="nt":assert Pair(window.network.store).arg[:44]==pair_test.arg[:44]
@@ -981,6 +1055,13 @@ if os.getenv("CHRUST_TEST"):
         global passed
         assert ok and page.title() == "Test"
         assert page.home is None
+        renderer=page.page()
+        action(window,"new",-1)
+        other=window.detach(0,window.pos())
+        assert other.tabs.currentWidget()==page and page.page()==renderer and page.title()=="Test"
+        assert transfer_tab(other,window,0)
+        assert page.page()==renderer and page.browser==window
+        action(window,"close",0)
         window.bookmark()
         assert window.data.marked(url)
         assert bool(window.data.history) != bool(os.getenv("CHRUST_PRIVATE"))

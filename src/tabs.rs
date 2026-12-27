@@ -200,3 +200,45 @@ pub fn restore_session(ui: &Bound<'_, PyAny>, urls: Vec<String>) -> PyResult<()>
     }
     Ok(())
 }
+
+/// Keep at most twenty addresses, never live pages or their renderers.
+#[pyclass]
+#[derive(Default)]
+pub struct ClosedTabs(std::collections::VecDeque<String>);
+#[pymethods]
+impl ClosedTabs {
+    #[new]
+    fn new() -> Self {
+        Self::default()
+    }
+    fn remember(&mut self, url: &str) {
+        if url.len() > 8192 {
+            return;
+        }
+        if let Some(address) = site(url) {
+            if self.0.len() == 20 {
+                self.0.pop_front();
+            }
+            self.0.push_back(address);
+        }
+    }
+    fn pop(&mut self) -> Option<String> {
+        self.0.pop_back()
+    }
+    fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
+#[test]
+fn recent_addresses_are_bounded() {
+    let mut list = ClosedTabs::default();
+    for n in 0..30 {
+        list.remember(&format!("https://example.org/{n}"));
+    }
+    list.remember("javascript:alert(1)");
+    assert_eq!(list.0.len(), 20);
+    assert_eq!(list.pop().as_deref(), Some("https://example.org/29"));
+    list.clear();
+    assert!(list.pop().is_none());
+}

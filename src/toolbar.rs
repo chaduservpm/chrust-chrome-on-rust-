@@ -56,7 +56,17 @@ impl<'py> Toolbar<'py> {
             .call_method1("connect", (self.command("go")?,))?;
         self.window.setattr("address", &address)?;
         self.bar.call_method1("addWidget", (address,))?;
-        for (keys, cmd) in [("Ctrl+L", "focus"), ("Ctrl+W", "close")] {
+        for n in 1..=9 {
+            self.shortcut(&format!("Ctrl+{n}"), self.command(&n.to_string())?)?;
+        }
+        for (keys, cmd) in [
+            ("Ctrl+L", "focus"),
+            ("Ctrl+W", "close"),
+            ("Ctrl+Shift+T", "reopen"),
+            ("Ctrl+PgDown", "next"),
+            ("Ctrl+PgUp", "previous"),
+            ("Alt+D", "focus"),
+        ] {
             self.shortcut(keys, self.command(cmd)?)?;
         }
         Ok(())
@@ -84,7 +94,7 @@ impl<'py> Toolbar<'py> {
             .getattr("clicked")?
             .call_method1("connect", (panel.getattr("toggle")?,))?;
         self.bar.call_method1("addWidget", (download,))?;
-        let settings = self.window.getattr("network")?;
+        let settings = &self.window;
         for name in ["vpn_button", "button"] {
             self.bar
                 .call_method1("addWidget", (settings.getattr(name)?,))?;

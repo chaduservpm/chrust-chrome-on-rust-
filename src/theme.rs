@@ -141,7 +141,7 @@ pub fn paint_toolbar(window: &Bound<'_, PyAny>, english: bool) -> PyResult<()> {
             .getattr(field)?
             .call_method1("setIcon", (icon(key, false)?,))?;
     }
-    let settings = network.getattr("button")?;
+    let settings = window.getattr("button")?;
     settings.call_method1("setText", ("",))?;
     settings.call_method1(
         "setIcon",

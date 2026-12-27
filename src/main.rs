@@ -10,6 +10,7 @@ mod theme;
 mod toolbar;
 mod vault;
 mod vpn;
+mod windows;
 use pyo3::{prelude::*, types::PyDict};
 use url::Url;
 
@@ -60,6 +61,28 @@ fn action(ui: &Bound<'_, PyAny>, command: &str, index: i32) -> PyResult<()> {
             tabs.call_method1("setCurrentWidget", (&page,))?;
             address.call_method0("setFocus")?;
         }
+        "reopen" => {
+            let closed = ui.getattr("closed_tabs")?;
+            if let Some(url) = closed.call_method0("pop")?.extract::<Option<String>>()? {
+                ui.call_method1("open_url", (url,))?;
+            }
+        }
+        "next" | "previous" => {
+            let count = tabs.call_method0("count")?.extract::<i32>()?;
+            if count > 0 {
+                let position = tabs.call_method0("currentIndex")?.extract::<i32>()?;
+                let step = if command == "next" { 1 } else { -1 };
+                tabs.call_method1("setCurrentIndex", ((position + step).rem_euclid(count),))?;
+            }
+        }
+        "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
+            let count = tabs.call_method0("count")?.extract::<i32>()?;
+            let number = i32::from(command.as_bytes()[0] - b'0');
+            let target = if number == 9 { count - 1 } else { number - 1 };
+            if target >= 0 && target < count {
+                tabs.call_method1("setCurrentIndex", (target,))?;
+            }
+        }
         "close" => {
             let i = if index < 0 {
                 tabs.call_method0("currentIndex")?.extract()?
@@ -68,6 +91,16 @@ fn action(ui: &Bound<'_, PyAny>, command: &str, index: i32) -> PyResult<()> {
             };
             let page = tabs.call_method1("widget", (i,))?;
             if !page.is_none() {
+                if ui
+                    .getattr("network")?
+                    .getattr("values")?
+                    .get_item("history")?
+                    .is_truthy()?
+                {
+                    let url = page.call_method0("url")?.call_method0("toString")?;
+                    ui.getattr("closed_tabs")?
+                        .call_method1("remember", (url,))?;
+                }
                 tabs.call_method1("removeTab", (i,))?;
                 ui.getattr("strip")?.call_method1("removeTab", (i,))?;
                 ui.getattr("strip")?
@@ -105,6 +138,16 @@ fn main() -> PyResult<()> {
     std::env::set_current_dir(std::env::current_exe()?.parent().unwrap())?;
     Python::with_gil(|py| {
         let globals = PyDict::new(py);
+        globals.set_item("ClosedTabs", py.get_type::<tabs::ClosedTabs>())?;
+        globals.set_item(
+            "detach_window",
+            wrap_pyfunction!(windows::detach_window, py)?,
+        )?;
+        globals.set_item(
+            "outside_strip",
+            wrap_pyfunction!(windows::outside_strip, py)?,
+        )?;
+        globals.set_item("transfer_tab", wrap_pyfunction!(windows::transfer_tab, py)?)?;
         globals.set_item(
             "activation_file",
             wrap_pyfunction!(activation::activation_file, py)?,
