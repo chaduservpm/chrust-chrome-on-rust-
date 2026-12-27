@@ -140,6 +140,46 @@ def symbol(name, dark, highlight=False):
     return QIcon(pix)
 
 
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation
+from PySide6.QtWidgets import QGraphicsOpacityEffect, QGraphicsDropShadowEffect
+
+def reveal(panel):
+    if not panel or panel.graphicsEffect() or os.getenv("CHRUST_REDUCED_MOTION"):
+        return
+    opacity=QGraphicsOpacityEffect(panel)
+    panel.setGraphicsEffect(opacity)
+    motion=QPropertyAnimation(opacity,b"opacity",opacity)
+    motion.setDuration(190)
+    motion.setStartValue(0.20)
+    motion.setEndValue(1.0)
+    motion.setEasingCurve(QEasingCurve.OutCubic)
+    motion.finished.connect(lambda: panel.setGraphicsEffect(None))
+    motion.start()
+
+class SearchBar(QLineEdit):
+    def __init__(self):
+        super().__init__()
+        glow=QGraphicsDropShadowEffect(self)
+        glow.setColor(QColor(102,115,255,90))
+        glow.setOffset(0,2)
+        glow.setBlurRadius(0)
+        self.setGraphicsEffect(glow)
+        self.pulse=QPropertyAnimation(glow,b"blurRadius",self)
+        self.pulse.setDuration(175)
+        self.pulse.setEasingCurve(QEasingCurve.OutCubic)
+    def focusInEvent(self,event):
+        super().focusInEvent(event)
+        self.animateGlow(26.)
+    def focusOutEvent(self,event):
+        super().focusOutEvent(event)
+        self.animateGlow(0.)
+    def animateGlow(self,end):
+        if os.getenv("CHRUST_REDUCED_MOTION"):return
+        self.pulse.stop()
+        self.pulse.setStartValue(self.graphicsEffect().blurRadius())
+        self.pulse.setEndValue(end)
+        self.pulse.start()
+
 def theme(dark):
     bg, fg, field, strip, hover, accent = (
         ("#161926", "#f0f3ff", "#252a3d", "#101320", "#343b56", "#99afff") if dark else
@@ -148,6 +188,7 @@ def theme(dark):
     chrome_field = "#24293b" if dark else "#ffffff"
     line = "#424968" if dark else strip
     surface = "#272d41" if dark else bg
+    halo = "#242b4c" if dark else "#e4eaff"
     return f"""
     QComboBox::drop-down {{border:0;width:36px}}
     QComboBox::down-arrow {{image:url(assets/arrow.svg);width:16px;height:16px}}
@@ -155,10 +196,16 @@ def theme(dark):
     QTabBar::close-button:hover {{background:{hover};border-radius:8px}}
     QMainWindow, QDialog, QWidget#home, QMenu, QAbstractItemView, QDockWidget {{
         background:{bg}; color:{fg}; font-size:14px; }}
-    QWidget#home {{background:qlineargradient(x1:0,y1:0,x2:0.9,y2:1,stop:0 {chrome},stop:0.58 {bg},stop:1 {field})}}
+    QWidget#home {{background:qradialgradient(cx:0.5,cy:0.42,radius:0.65,fx:0.5,fy:0.42,stop:0 {halo},stop:0.88 {chrome},stop:1 {chrome})}}
     QLabel, QCheckBox, QGroupBox {{ color:{fg}; font-size:14px; }}
-    QPushButton#quick {{background:{surface}; border:1px solid {line}; padding:11px 15px; border-radius:14px}}
-    QPushButton#quick:hover {{background:{hover}}}
+    QPushButton#quick {{background:{surface}; border:1px solid {line}; padding:10px 16px; border-radius:19px}}
+    QPushButton#quick:hover {{background:{hover};border-color:{accent}}}
+    QPushButton#quick:pressed {{background:{line}}}
+    QToolBar QPushButton#vpnChip {{background:{field};font-size:12px;font-weight:600;color:{accent};padding:0 6px;border-radius:16px}}
+    QToolBar QPushButton#vpnChip:hover {{background:{hover}}}
+    QDialog QTabBar::tab {{min-width:55px;padding:9px 11px}}
+    QPushButton#primary:hover {{background:#6774ff}}
+    QPushButton#primary:pressed {{background:#414bd6}}
     QDialog QTabBar::tab {{border-radius:11px;background:{field};margin-right:6px}}
     QDialog QTabBar::tab:selected {{background:#5361dc; color:white}}
     QDialog QTabBar {{background:{bg}}}
@@ -219,6 +266,7 @@ class Network(QDialog):
         general = QWidget()
         self.sections.addTab(general, ("General" if LANG else "Основные"))
         self.vpn_button=QPushButton("VPN")
+        self.vpn_button.setObjectName("vpnChip")
         self.vpn_button.setMinimumWidth(56)
         self.vpn_button.clicked.connect(lambda:self.edit(True))
         vpn_tab(self,LANG)
@@ -283,6 +331,7 @@ class Network(QDialog):
         group.addStretch()
         self.values={k:w.isChecked() for k,w in self.options.items()}
         self.folder=self.paths.text()
+        self.sections.currentChanged.connect(lambda i:reveal(self.sections.widget(i)))
         self.quick=json.loads(self.pref("quick09","null"))
         if self.quick is None:
             self.quick=[["Gmail","https://mail.google.com/"],["YouTube","https://www.youtube.com/"],["Maps" if LANG else "Карты","https://maps.google.com/"],["Drive" if LANG else "Диск","https://drive.google.com/"]]
@@ -481,14 +530,14 @@ class Tab(QWidget):
         mark.setPixmap(QIcon("assets/chrust.ico").pixmap(60,60))
         mark.setAlignment(Qt.AlignCenter)
         layout.addWidget(mark)
-        layout.addSpacing(9)
+        layout.addSpacing(4)
         self.logo = QLabel()
         self.logo.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.logo)
         layout.addSpacing(22)
-        search = self.search = QLineEdit()
+        search = self.search = SearchBar()
         search.setObjectName("search")
-        search.setMaximumWidth(590)
+        search.setMaximumWidth(630)
         search.setMinimumWidth(280)
         search.setClearButtonEnabled(True)
         row = QHBoxLayout()
@@ -506,7 +555,7 @@ class Tab(QWidget):
         from PySide6.QtWidgets import QGridLayout
         shortcuts=QWidget()
         self.links=QGridLayout(shortcuts)
-        self.links.setSpacing(10)
+        self.links.setSpacing(12)
         layout.addWidget(shortcuts,alignment=Qt.AlignHCenter)
         if browser.data.session:
             restore = QPushButton(("Restore session" if LANG else "Открыть прошлый сеанс"))
@@ -514,6 +563,7 @@ class Tab(QWidget):
             layout.addWidget(restore, alignment=Qt.AlignCenter)
         layout.addStretch(5)
         self.configure(browser)
+        reveal(self.home)
         self.failure = Failure(self, browser)
         self.urlChanged.connect(lambda url: self.stack.setCurrentIndex(int(not url.isEmpty())))
         self.view.loadStarted.connect(lambda: self.stack.setCurrentIndex(1))
@@ -586,7 +636,7 @@ class Tab(QWidget):
         self.shortcuts(browser)
         word = browser.network.engine_name
         color = "#a7afff" if browser.network.dark else "#4857d6"
-        self.logo.setText(f'<span style="font-size:55px;font-weight:600">ch<span style="color:{color}">rust</span></span>')
+        self.logo.setText(f'<span style="font-size:54px;font-weight:600;letter-spacing:-2px">ch<span style="color:{color}">rust</span></span>')
         self.search.setPlaceholderText(browser.address.placeholderText())
         from PySide6.QtGui import QPalette
         for field in (self.search, browser.address):

@@ -1,8 +1,10 @@
-# chrust 0.10
+# chrust 0.10.1
 
-[Скачать тестовый установщик для Windows x64](https://github.com/sad1devdiscord-tech/chromerust/releases/download/v0.10.0/chrust-0.10-Setup-x64.exe)
+[Скачать установщик 0.10 для Windows x64](https://github.com/sad1devdiscord-tech/chromerust/releases/download/v0.10.0/chrust-0.10-Setup-x64.exe)
 
 Предварительная сборка без цифровой подписи. Chrome и Edge устанавливать не требуется. В комплекте Qt WebEngine, PySide6 и CPython. Проверяйте сборку только с тестовыми данными.
+
+В версии 0.10.1 обновлены светлая и тёмная темы, добавлены плавное появление новой вкладки, подсветка поиска и переходы между разделами настроек. Переменная окружения `CHRUST_REDUCED_MOTION=1` отключает новые анимации.
 
 ## Настройки
 
