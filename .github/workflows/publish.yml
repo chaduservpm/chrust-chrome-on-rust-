@@ -1,0 +1,19 @@
+name: Publish chrust 0.10.1
+on:
+  push:
+    branches: [publish-0101]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          cat setup.aa setup.ab setup.ac > chrust-0.10.1-Setup-x64.exe
+          echo "dd57451cfa637639729d259447521ef77ce9512e88db0b1a3f701d63b73eebd7  chrust-0.10.1-Setup-x64.exe" | sha256sum -c
+          gh release create v0.10.1 chrust-0.10.1-Setup-x64.exe --target 5dfd949c4e0deb1507c97f19ca6d6b4605a56071 --prerelease --title "chrust 0.10.1 · Windows x64" --notes "Обновлены обе темы, добавлены анимации новой вкладки, поиска и настроек. Закройте chrust перед установкой. VPN доступен в закрытом тесте. Сборка без цифровой подписи. SHA-256 — dd57451cfa637639729d259447521ef77ce9512e88db0b1a3f701d63b73eebd7"
+        env:
+          GH_TOKEN: ${{ github.token }}
