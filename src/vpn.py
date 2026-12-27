@@ -1,20 +1,6 @@
-import base64, hashlib, json, os, queue, socket, subprocess, threading, time, uuid
+import base64, hashlib, json, os, queue, socket, subprocess, threading, time
 from pathlib import Path
-from urllib.parse import urlsplit, parse_qsl, unquote
 import urllib.request
-def protect(data,decode=False):
-    import ctypes as c
-    class Blob(c.Structure):
-        _fields_=[("size",c.c_uint32),("ptr",c.c_void_p)]
-    buf=c.create_string_buffer(data)
-    source=Blob(len(data),c.addressof(buf))
-    output=Blob()
-    fn=c.windll.crypt32.CryptUnprotectData if decode else c.windll.crypt32.CryptProtectData
-    if not fn(c.byref(source),None,None,None,None,1,c.byref(output)):
-        raise c.WinError()
-    try:return c.string_at(output.ptr,output.size)
-    finally:c.windll.kernel32.LocalFree(c.c_void_p(output.ptr))
-
 def vault(store,key,value=None):
     if not store or os.name!="nt":return None
     if value is not None:
@@ -48,25 +34,7 @@ class Pair:
 def parse_subscription(data):
     if b'vless://' not in data:
         data=base64.urlsafe_b64decode(data.strip()+b'===')
-    rows=[]
-    for line in data.decode('utf-8-sig').splitlines():
-      try:
-        if not line.startswith('vless://'): continue
-        u=urlsplit(line.strip())
-        q=dict(parse_qsl(u.query))
-        net=q.get('type','tcp')
-        if net not in ('tcp','grpc','xhttp') or q.get('security')!='reality': continue
-        reality=dict(serverName=q['sni'],fingerprint=q.get('fp','chrome'),publicKey=q['pbk'],shortId=q.get('sid',''))
-        stream=dict(network=net,security='reality',realitySettings=reality)
-        if net=='grpc':
-            stream['grpcSettings']=dict(serviceName=q.get('serviceName',''),multiMode=q.get('mode')=='multi')
-        if net=='xhttp':
-            stream['xhttpSettings']=dict(path=q.get('path','/'),host=q.get('host',''),mode=q.get('mode','auto'))
-        user=dict(id=str(uuid.UUID(u.username)),encryption='none',flow=q.get('flow',''))
-        rows.append((unquote(u.fragment) or net,dict(protocol='vless',settings=dict(address=u.hostname,port=u.port,**user),streamSettings=stream)))
-      except (KeyError,ValueError,TypeError,AttributeError):continue
-    if not rows: raise ValueError()
-    return rows
+    return Servers(data.decode('utf-8-sig'))
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args): return None
@@ -74,35 +42,13 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def fetch(url,results):
     try:
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
-        req=urllib.request.Request(url,headers={'Accept':'text/plain','User-Agent':'chrust/0.10','Hwid':hashlib.sha256((socket.gethostname()+os.getenv('USERNAME','')+'chrust').encode()).hexdigest()})
+        req=urllib.request.Request(url,headers={'Accept':'text/plain','User-Agent':'chrust/0.11','Hwid':hashlib.sha256((socket.gethostname()+os.getenv('USERNAME','')+'chrust').encode()).hexdigest()})
         with opener.open(req,timeout=15) as response:
             rows=parse_subscription(response.read(524288))
         results.put(rows)
     except Exception:
         results.put([])
 
-def launch(out):
-    with socket.socket() as sock:
-        sock.bind(('127.0.0.1',0))
-        port=sock.getsockname()[1]
-    config=dict(log=dict(loglevel='none'),inbounds=[dict(listen='127.0.0.1',port=port,protocol='socks',settings=dict(udp=False))],outbounds=[out])
-    p=subprocess.Popen([str(Path.cwd()/('xray.exe' if os.name=='nt' else 'xray')),'run','-c','stdin:'],
-        stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-    try:
-        p.stdin.write(json.dumps(config).encode())
-        p.stdin.close()
-        for i in range(40):
-            if p.poll() is not None: break
-            try:
-                with socket.create_connection(('127.0.0.1',port),timeout=.05):
-                    return p,port
-            except OSError: time.sleep(.025)
-        raise ValueError()
-    except Exception:
-        p.kill()
-        raise
-
-import re
 def probe(port,result):
     import ssl
     def read(sock,n):
@@ -140,12 +86,25 @@ def vpn_tab(net,lang):
     tab=QWidget()
     net.sections.addTab(tab,'VPN')
     layout=QVBoxLayout(tab)
-    layout.setSpacing(14)
+    layout.setSpacing(12)
+    layout.setContentsMargins(40,12,40,12)
     title=QLabel('chrust VPN')
     title.setStyleSheet('font-size:23px;font-weight:600')
+    title.setAlignment(Qt.AlignCenter)
+    title.setObjectName("vpnState")
     layout.addWidget(title)
+    orb=QPushButton("⏻")
+    orb.setFixedSize(126,126)
+    orb.setEnabled(False)
+    orb.setAccessibleName(tr("Подключить VPN","Connect VPN"))
+    def power(color):
+        orb.setStyleSheet("QPushButton{font-size:52px;color:white;border:2px solid "+color+";border-radius:63px;background:qradialgradient(cx:.5,cy:.5,radius:.58,fx:.5,fy:.5,stop:0 #202541,stop:.68 #292e53,stop:1 "+color+");}")
+    power("#677194")
+    layout.addWidget(orb,0,Qt.AlignCenter)
     info=QLabel(tr("Общий лимит 10 ГБ в месяц на пять стран. Расход — /traffic в Telegram.","10 GB per month across all five countries. Check /traffic in Telegram."))
     info.setWordWrap(True)
+    info.setObjectName("vpnHelp")
+    info.setAlignment(Qt.AlignCenter)
     layout.addWidget(info)
     login=QPushButton(tr('Получить ключ в Telegram','Get key via Telegram'))
     login.setObjectName('primary')
@@ -156,6 +115,7 @@ def vpn_tab(net,lang):
     activate=QPushButton(tr("Активировать ключ","Activate key"))
     activate.setObjectName("primary")
     choices=QComboBox()
+    choices.setObjectName('location')
     toggle=QPushButton(tr('Подключить VPN','Connect VPN'))
     for widget in (paste,activate,choices,toggle):
         layout.addWidget(widget)
@@ -172,12 +132,12 @@ def vpn_tab(net,lang):
             pair.close()
             pair=None
         if proc:
-            proc.kill()
-            proc.wait()
+            proc.stop()
             proc=None
     QApplication.instance().aboutToQuit.connect(cleanup)
     def begin():
         nonlocal pair,loading,rows,expires
+        timer.start(1000)
         cleanup()
         rows=[]
         expires=0
@@ -185,6 +145,7 @@ def vpn_tab(net,lang):
         choices.clear()
         choices.hide()
         toggle.hide()
+        sync_power()
         paste.hide()
         try:
             if not net.store:
@@ -202,6 +163,7 @@ def vpn_tab(net,lang):
         QDesktopServices.openUrl(QUrl('https://t.me/chrustvpnbot?start='+pair.arg))
     def load(url,expiry):
         nonlocal expires,loading
+        timer.start(200)
         expires=expiry
         info.setText(tr('Загружаю серверы…','Loading servers…'))
         loading=queue.Queue()
@@ -234,10 +196,11 @@ def vpn_tab(net,lang):
             info.setText(tr('VPN выключен','VPN off'))
         elif rows and expires>time.time():
             try:
-                proc,port=launch(rows[choices.currentIndex()][1])
+                proc,port=rows.start(choices.currentIndex())
             except Exception:
                 info.setText(tr('Не удалось запустить Xray. Попробуй другое подключение.','Xray failed to start. Try another location.'))
                 return
+            timer.start(200)
             checking=queue.Queue()
             threading.Thread(target=probe,args=(port,checking),daemon=True).start()
             login.hide()
@@ -269,7 +232,7 @@ def vpn_tab(net,lang):
             rows=loading.get()
             loading=None
             if rows:
-                choices.addItems([x[0] for x in rows])
+                choices.addItems([name+'   ·   '+proto for name,proto in rows.labels()])
                 choices.show()
                 toggle.show()
                 info.setText(tr('Подписка подключена • 10 ГБ на все страны. Выбери подключение.','Subscription active • 10 GB shared. Choose a connection.'))
@@ -284,16 +247,27 @@ def vpn_tab(net,lang):
             rows=[]
             expires=0
             info.setText(tr('Подписка истекла. Повтори вход.','Subscription expired. Sign in again.'))
+        sync_power()
+        if not (pair or loading or checking or expires or proc):timer.stop()
+        elif not checking and not loading and timer.interval()!=1000:timer.setInterval(1000)
+    def sync_power():
+        orb.setEnabled(not toggle.isHidden())
+        orb.setAccessibleName(toggle.text())
+        color="#19cdad" if net.vpn_running else "#ffa644" if checking else "#777aff" if rows else "#677194"
+        if orb.property("tone")!=color:
+            orb.setProperty("tone",color)
+            power(color)
+    orb.clicked.connect(toggle.click)
     login.clicked.connect(begin)
     toggle.clicked.connect(switch)
     activate.clicked.connect(manual)
     paste.returnPressed.connect(manual)
+    timer=QTimer(tab)
+    timer.timeout.connect(tick)
     try:
         cached=vault(net.store,"subscription10")
         if cached:
             link,expiry=json.loads(cached)
             if expiry>time.time():load(link,expiry)
     except Exception:pass
-    timer=QTimer(tab)
-    timer.timeout.connect(tick)
-    timer.start(250)
+

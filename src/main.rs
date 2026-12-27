@@ -1,7 +1,14 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod download;
+mod memory;
 mod network;
+mod preferences;
 mod profile;
+mod tabs;
+mod theme;
+mod toolbar;
+mod vault;
+mod vpn;
 use pyo3::{prelude::*, types::PyDict};
 use url::Url;
 
@@ -100,6 +107,43 @@ fn main() -> PyResult<()> {
         globals.set_item("diagnosis", wrap_pyfunction!(network::diagnosis, py)?)?;
         globals.set_item("filename", wrap_pyfunction!(download::filename, py)?)?;
         globals.set_item("progress", wrap_pyfunction!(download::progress, py)?)?;
+        globals.set_item("Servers", py.get_type::<vpn::Servers>())?;
+        globals.set_item("theme", wrap_pyfunction!(theme::theme, py)?)?;
+        globals.set_item("paint_toolbar", wrap_pyfunction!(theme::paint_toolbar, py)?)?;
+        globals.set_item("refresh_star", wrap_pyfunction!(theme::refresh_star, py)?)?;
+        globals.set_item(
+            "read_settings",
+            wrap_pyfunction!(preferences::read_settings, py)?,
+        )?;
+        globals.set_item(
+            "apply_engine",
+            wrap_pyfunction!(preferences::apply_engine, py)?,
+        )?;
+        globals.set_item(
+            "build_settings",
+            wrap_pyfunction!(preferences::build_settings, py)?,
+        )?;
+        globals.set_item("reset_form", wrap_pyfunction!(preferences::reset_form, py)?)?;
+        globals.set_item(
+            "commit_form",
+            wrap_pyfunction!(preferences::commit_form, py)?,
+        )?;
+        globals.set_item("Residency", py.get_type::<memory::Residency>())?;
+        globals.set_item("guard_script", wrap_pyfunction!(memory::guard_script, py)?)?;
+        globals.set_item("Drag", py.get_type::<tabs::Drag>())?;
+        globals.set_item("DomainList", py.get_type::<tabs::DomainList>())?;
+        globals.set_item("site", wrap_pyfunction!(tabs::site, py)?)?;
+        globals.set_item(
+            "restore_session",
+            wrap_pyfunction!(tabs::restore_session, py)?,
+        )?;
+        globals.set_item(
+            "build_toolbar",
+            wrap_pyfunction!(toolbar::build_toolbar, py)?,
+        )?;
+        globals.set_item("protect", wrap_pyfunction!(vault::protect, py)?)?;
+        globals.set_item("blocked", wrap_pyfunction!(memory::blocked, py)?)?;
+        globals.set_item("tab_width", wrap_pyfunction!(tabs::tab_width, py)?)?;
         globals.set_item("Profile", py.get_type::<profile::Profile>())?;
         globals.set_item("action", wrap_pyfunction!(action, py)?)?;
         py.run(

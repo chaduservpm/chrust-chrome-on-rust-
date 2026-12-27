@@ -1,12 +1,10 @@
 import os
 from pathlib import Path
 from PySide6.QtWidgets import QMenu, QMessageBox
-from PySide6.QtWebEngineCore import QWebEngineProfile, QWebEnginePage
 from PySide6.QtCore import QUrl, QTimer
 from PySide6.QtGui import QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication, QMainWindow, QTabWidget,
                                QToolBar, QLineEdit, QPushButton)
-from PySide6.QtWebEngineWidgets import QWebEngineView
 
 
 from PySide6.QtCore import Qt, QStandardPaths
@@ -17,40 +15,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
 from PySide6.QtCore import QSettings
 from PySide6.QtNetwork import QNetworkProxy
 from PySide6.QtWidgets import QDialog, QCheckBox
-import mmap
-
-
-class DomainList:
-    def __init__(self):
-        with open("src/domains.txt", "rb") as f:
-            self.data = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
-
-    def contains(self, name):
-        key = name.encode("ascii")
-        lo, hi = 0, len(self.data)
-        while lo < hi:
-            mid = (lo + hi) // 2
-            start = self.data.rfind(b"\n", lo, mid) + 1
-            start = max(start, lo)
-            end = self.data.find(b"\n", mid)
-            value = self.data[start:end]
-            if value == key:
-                return True
-            if value < key:
-                lo = end + 1
-            else:
-                hi = start
-        return False
-
-    def match(self, url):
-        name = bytes(QUrl.toAce(url.host())).decode("ascii").lower().rstrip(".")
-        while "." in name:
-            if self.contains(name):
-                return name
-            name = name.split(".", 1)[1]
-        return ""
-
-
+from PySide6.QtWidgets import QSizePolicy
 from PySide6.QtWidgets import QComboBox, QTabBar, QFormLayout, QSpinBox
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from time import monotonic
@@ -64,9 +29,10 @@ class Switch(QCheckBox):
     def __init__(self, label):
         super().__init__(label)
         self.setCursor(Qt.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Fixed)
         self.position = 0.0
         self.slide = QVariantAnimation(self)
-        self.slide.setDuration(145)
+        self.slide.setDuration(180)
         self.slide.valueChanged.connect(self.move_thumb)
         self.toggled.connect(self.animate)
 
@@ -92,15 +58,15 @@ class Switch(QCheckBox):
         y = (self.height()-24)/2
         p.setPen(Qt.NoPen)
         p.setBrush(QColor("#535dea" if self.isChecked() else "#8994aa"))
-        p.drawRoundedRect(QRectF(3, y, 44, 24), 12, 12)
+        p.drawRoundedRect(QRectF(self.width()-50, y, 44, 24), 12, 12)
         p.setBrush(Qt.white)
-        p.drawEllipse(QRectF(6 + 20*self.position, y+3, 18, 18))
+        p.drawEllipse(QRectF(self.width()-47 + 20*self.position, y+3, 18, 18))
         if self.hasFocus():
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(QColor("#8198ff"), 1.5))
-            p.drawRoundedRect(QRectF(1, y-2, 48, 28), 14, 14)
+            p.drawRoundedRect(QRectF(self.width()-52, y-2, 48, 28), 14, 14)
         p.setPen(self.palette().windowText().color())
-        p.drawText(self.rect().adjusted(59,0,0,0), Qt.AlignVCenter | Qt.AlignLeft, self.text())
+        p.drawText(self.rect().adjusted(2,0,-58,0), Qt.AlignVCenter | Qt.AlignLeft, self.text())
         p.end()
 
 
@@ -118,26 +84,6 @@ def caption(widget, dark):
     # Windows 11 uses COLORREF (BGR). Windows 10 keeps its native accent.
     apply(35, 0x261916 if dark else 0xFCF8F6)
     apply(36, 0xFFF3F0 if dark else 0x412520)
-
-
-def symbol(name, dark, highlight=False):
-    strokes = {
-        "back": "M20 12H4 M11 5l-7 7 7 7",
-        "forward": "M4 12h16 M13 5l7 7-7 7",
-        "reload": "M20 10a8 8 0 1 0-1 7 M20 4v6h-6",
-        "new": "M5 12h14 M12 5v14",
-        "save": "M12 3v12 M6 10l6 6 6-6 M4 17v3h16v-3",
-        "menu": "M12 5h.1 M12 12h.1 M12 19h.1",
-        "settings": "M3 7h3m5 0h10 M3 17h10m5 0h3 M6 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0 M13 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0",
-        "star": "M12 3l2.9 5.9 6.5 1-4.7 4.5 1.1 6.4-5.8-3-5.8 3 1.1-6.4-4.7-4.5 6.5-1Z",
-    }
-    color = ("#a9b5ff" if dark else "#4857d6") if highlight else ("#d5dbee" if dark else "#414d69")
-    fill = color if highlight and name == "star" else "none"
-    width = 3.6 if name == "menu" else 1.9
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24"><path stroke="{color}" stroke-width="{width}" fill="{fill}" stroke-linecap="round" stroke-linejoin="round" d="{strokes[name]}"/></svg>'
-    pix = QPixmap()
-    pix.loadFromData(svg.encode(), "SVG")
-    return QIcon(pix)
 
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation
@@ -160,16 +106,16 @@ class SearchBar(QLineEdit):
     def __init__(self):
         super().__init__()
         glow=QGraphicsDropShadowEffect(self)
-        glow.setColor(QColor(102,115,255,90))
+        glow.setColor(QColor(108,109,255,140))
         glow.setOffset(0,2)
         glow.setBlurRadius(0)
         self.setGraphicsEffect(glow)
         self.pulse=QPropertyAnimation(glow,b"blurRadius",self)
-        self.pulse.setDuration(175)
+        self.pulse.setDuration(245)
         self.pulse.setEasingCurve(QEasingCurve.OutCubic)
     def focusInEvent(self,event):
         super().focusInEvent(event)
-        self.animateGlow(26.)
+        self.animateGlow(36.)
     def focusOutEvent(self,event):
         super().focusOutEvent(event)
         self.animateGlow(0.)
@@ -180,65 +126,19 @@ class SearchBar(QLineEdit):
         self.pulse.setEndValue(end)
         self.pulse.start()
 
-def theme(dark):
-    bg, fg, field, strip, hover, accent = (
-        ("#161926", "#f0f3ff", "#252a3d", "#101320", "#343b56", "#99afff") if dark else
-        ("#ffffff", "#202541", "#eff2f9", "#e1e6f4", "#e0e7fc", "#5361df"))
-    chrome = "#161926" if dark else "#f6f8fc"
-    chrome_field = "#24293b" if dark else "#ffffff"
-    line = "#424968" if dark else strip
-    surface = "#272d41" if dark else bg
-    halo = "#242b4c" if dark else "#e4eaff"
-    return f"""
-    QComboBox::drop-down {{border:0;width:36px}}
-    QComboBox::down-arrow {{image:url(assets/arrow.svg);width:16px;height:16px}}
-    QTabBar::close-button {{image:url(assets/close.svg);width:16px;height:16px}}
-    QTabBar::close-button:hover {{background:{hover};border-radius:8px}}
-    QMainWindow, QDialog, QWidget#home, QMenu, QAbstractItemView, QDockWidget {{
-        background:{bg}; color:{fg}; font-size:14px; }}
-    QWidget#home {{background:qradialgradient(cx:0.5,cy:0.42,radius:0.65,fx:0.5,fy:0.42,stop:0 {halo},stop:0.88 {chrome},stop:1 {chrome})}}
-    QLabel, QCheckBox, QGroupBox {{ color:{fg}; font-size:14px; }}
-    QPushButton#quick {{background:{surface}; border:1px solid {line}; padding:10px 16px; border-radius:19px}}
-    QPushButton#quick:hover {{background:{hover};border-color:{accent}}}
-    QPushButton#quick:pressed {{background:{line}}}
-    QToolBar QPushButton#vpnChip {{background:{field};font-size:12px;font-weight:600;color:{accent};padding:0 6px;border-radius:16px}}
-    QToolBar QPushButton#vpnChip:hover {{background:{hover}}}
-    QDialog QTabBar::tab {{min-width:55px;padding:9px 11px}}
-    QPushButton#primary:hover {{background:#6774ff}}
-    QPushButton#primary:pressed {{background:#414bd6}}
-    QDialog QTabBar::tab {{border-radius:11px;background:{field};margin-right:6px}}
-    QDialog QTabBar::tab:selected {{background:#5361dc; color:white}}
-    QDialog QTabBar {{background:{bg}}}
-    QDialog QTabWidget::pane {{border:1px solid {field};border-radius:14px; margin-top:10px}}
-    QComboBox QAbstractItemView {{selection-background-color:{hover}; selection-color:{fg};padding:6px}}
-    QToolBar#strip {{padding:4px 12px 0 12px}}
-    QToolBar QLineEdit {{background:{chrome_field};margin:0 5px;border:1px solid {line};border-radius:18px;padding:8px 16px}}
-    QToolBar QLineEdit:focus {{border-color:{accent}}}
-    #strip QTabBar::tab {{padding:8px 15px; min-width:140px; margin-right:4px;border-radius:12px; font-size:13px}}
-    #strip QTabBar::tab:selected {{background:{chrome_field};border:1px solid {line}}}
+from PySide6.QtWidgets import QListWidget,QStackedWidget
 
-    QToolBar {{background:{chrome};border:0;spacing:2px;padding:7px 12px}}
-    #strip, #strip QTabBar {{background:{chrome};}}
-    QTabBar::tab {{background:transparent; color:{fg}; padding:9px 13px;
-        min-width:115px; max-width:205px; border-top-left-radius:13px; border-top-right-radius:13px}}
-    QTabBar::tab:hover {{background:{hover}}}
-    QTabBar::tab:selected {{background:{bg}}}
-    QTabWidget::pane {{border:0}}
-    QPushButton {{background:{field}; color:{fg}; border:0; border-radius:15px; padding:7px 14px; font-size:14px}}
-    QToolBar QPushButton, #strip QPushButton {{background:transparent; font-size:21px; padding:0 4px; min-width:26px; min-height:34px}}
-    QPushButton:hover, QToolBar QPushButton:hover, #strip QPushButton:hover, QMenu::item:selected {{background:{hover}}}
-    QPushButton:disabled {{color:#8f969e}}
-    QPushButton::menu-indicator {{image:none}}
-    QLineEdit, QComboBox, QSpinBox {{background:{field}; color:{fg}; padding:7px 14px;
-        border:2px solid transparent; border-radius:17px; font-size:14px}}
-    QLineEdit:focus {{border-color:{accent}; background:{bg}}}
-    QLineEdit#search {{background:{surface};border:2px solid {line}; border-radius:26px; padding:14px 22px; font-size:16px}}
-    QLineEdit#search:focus {{border-color:{accent}}}
-    QMenu::item {{padding:8px 24px}}
-    QPushButton#primary {{background:#505ded; color:white; padding:10px 24px}}
-    QDialog QTabWidget::pane {{padding:10px; background:{bg}}}
-    """
-
+class Sections(QStackedWidget):
+    def __init__(self,rail):
+        super().__init__()
+        self.rail=rail
+        rail.currentRowChanged.connect(self.setCurrentIndex)
+        self.currentChanged.connect(rail.setCurrentRow)
+    def addTab(self,page,name):
+        page.setObjectName("settingsPage")
+        page.setAttribute(Qt.WA_StyledBackground,True)
+        self.rail.addItem(name)
+        self.addWidget(page)
 
 class Network(QDialog):
     def __init__(self, browser, folder):
@@ -254,111 +154,76 @@ class Network(QDialog):
         self.button = QPushButton("⚙", browser)
         self.button.setToolTip(("Settings" if LANG else "Настройки"))
         self.button.clicked.connect(lambda: self.edit())
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24,22,24,20)
-        layout.setSpacing(18)
-        title = QLabel("Settings" if LANG else "Настройки")
-        title.setStyleSheet("font-size:24px; font-weight:600")
-        layout.addWidget(title)
-        outer = layout
-        self.sections = QTabWidget()
-        outer.addWidget(self.sections)
-        general = QWidget()
-        self.sections.addTab(general, ("General" if LANG else "Основные"))
+        self.setObjectName("settings")
+        self.resize(820,636)
+        self.sections=None
         self.vpn_button=QPushButton("VPN")
         self.vpn_button.setObjectName("vpnChip")
         self.vpn_button.setMinimumWidth(56)
         self.vpn_button.clicked.connect(lambda:self.edit(True))
-        vpn_tab(self,LANG)
-        form = QFormLayout(general)
-        form.setSpacing(18)
-        self.provider = QComboBox()
-        self.provider.addItems(["Google", "DuckDuckGo", "Bing"])
-        self.language = QComboBox()
-        self.language.addItems(["Русский", "English"])
-        self.scale = QComboBox()
-        self.scale.addItems([f"{z}%" for z in range(50,201,10)])
-        self.night = Switch(("Dark theme" if LANG else "Тёмная тема"))
-        form.addRow(("Search engine" if LANG else "Поисковая система"), self.provider)
-        form.addRow(("Language after restart" if LANG else "Язык после перезапуска"), self.language)
-        form.addRow(("Page zoom" if LANG else "Масштаб страниц"), self.scale)
-        form.addRow(self.night)
-        self.engine_name = self.store.value("search", "Google") if self.store else "Google"
-        self.dark = self.store.value("dark", False, type=bool) if self.store else False
-        self.zoom = self.store.value("zoom", 100, type=int) if self.store else 100
-        self.lang = LANG
-        self.options={}
-        self.paths=QLineEdit()
-        self.startup=QComboBox()
-        self.startup.addItems(["New tab","Continue where you left off","Specific page"] if LANG else ["Новая вкладка","Ранее открытые вкладки","Заданная страница"])
-        self.starturl=QLineEdit()
-        self.starturl.setPlaceholderText("https://example.org")
-        self.fontsize=QComboBox()
-        self.fontsize.addItems([str(n) for n in range(10,27)])
-        self.fontsize.setCurrentText(str(self.pref("fontsize",16)))
-        self.startup.setCurrentIndex(self.pref("startup",0))
-        self.starturl.setText(self.pref("starturl",""))
-        form.addRow("On startup" if LANG else "При запуске", self.startup)
-        form.addRow("Page" if LANG else "Страница", self.starturl)
-        form.addRow("Font size" if LANG else "Размер шрифта",self.fontsize)
-        for ru,en,opts in [
-            ("Сайты","Sites",[("JavascriptEnabled","JavaScript","JavaScript",True),("AutoLoadImages","Показывать изображения","Show images",True),("JavascriptCanOpenWindows","Всплывающие окна","Pop-ups",False),("JavascriptCanAccessClipboard","Доступ скриптов к буферу обмена","Script clipboard access",False),("LocalStorageEnabled","Локальное хранилище сайтов","Local site storage",True),("FullScreenSupportEnabled","Полноэкранный режим","Fullscreen",True),("PlaybackRequiresUserGesture","Запуск медиа только после нажатия","Require click for media",True)]),
-            ("Данные","Data",[("history","Сохранять историю","Save browsing history",True),("cookies","Сохранять cookies между запусками","Persist cookies across sessions",True),("third","Блокировать сторонние cookies","Block third-party cookies",False),("WebRTCPublicInterfacesOnly","Ограничивать локальные адреса WebRTC","Limit local WebRTC addresses",True),("DnsPrefetchEnabled","Предзагрузка DNS","DNS prefetch",False),("HyperlinkAuditingEnabled","Отправлять уведомления о переходах","Hyperlink auditing",False)]),
-            ("Система","System",[("WebGLEnabled","WebGL","WebGL",True),("ScrollAnimatorEnabled","Плавная прокрутка","Smooth scrolling",True),("PdfViewerEnabled","Открывать PDF в браузере","Open PDFs in browser",True),("ErrorPageEnabled","Встроенные страницы ошибок","Built-in error pages",True),("spell","Проверка орфографии","Spell check",False),("shortcuts","Ярлыки новой вкладки","New tab shortcuts",True)])]:
-            pane=QWidget()
-            self.sections.addTab(pane,en if LANG else ru)
-            group=QVBoxLayout(pane)
-            for key,ru_label,en_label,default in opts:
-                box=Switch(en_label if LANG else ru_label)
-                box.setChecked(self.pref(key,default))
-                group.addWidget(box)
-                self.options[key]=box
-            if en=="Data":
-                for ru_label,en_label,fn in [("Очистить кэш","Clear cache",lambda:browser.engine.clearHttpCache()),("Удалить cookies","Delete cookies",lambda:browser.engine.cookieStore().deleteAllCookies()),("Очистить историю","Clear history",lambda:browser.clear())]:
-                    b=QPushButton(en_label if LANG else ru_label)
-                    b.clicked.connect(lambda _,f=fn,t=b.text(): f() if t in ("Очистить историю","Clear history") or QMessageBox.question(self,"chrust",t+"?")==QMessageBox.Yes else None)
-                    group.addWidget(b)
-            group.addStretch()
-        pane=QWidget()
-        self.sections.addTab(pane,"Downloads" if LANG else "Загрузки")
-        group=QVBoxLayout(pane)
-        self.paths.setText(self.pref("path",QStandardPaths.writableLocation(QStandardPaths.DownloadLocation)))
-        pick=QPushButton("Choose folder" if LANG else "Выбрать папку")
-        pick.clicked.connect(lambda: self.paths.setText(QFileDialog.getExistingDirectory(self,"chrust",self.paths.text()) or self.paths.text()))
-        self.options["ask"]=Switch("Ask where to save files" if LANG else "Спрашивать, куда сохранить файл")
-        self.options["ask"].setChecked(self.pref("ask",True))
-        for w in (self.paths,pick,self.options["ask"]):group.addWidget(w)
-        group.addStretch()
-        self.values={k:w.isChecked() for k,w in self.options.items()}
-        self.folder=self.paths.text()
-        self.sections.currentChanged.connect(lambda i:reveal(self.sections.widget(i)))
+        read_settings(self,bool(LANG),QStandardPaths.writableLocation(QStandardPaths.DownloadLocation))
         self.quick=json.loads(self.pref("quick09","null"))
         if self.quick is None:
             self.quick=[["Gmail","https://mail.google.com/"],["YouTube","https://www.youtube.com/"],["Maps" if LANG else "Карты","https://maps.google.com/"],["Drive" if LANG else "Диск","https://drive.google.com/"]]
         if self.store:
             for k in ("enabled","auto","exclusive","server"):self.store.remove(k)
-        save = QPushButton(("Apply" if LANG else "Применить"))
+    make_switch=staticmethod(Switch)
+    def make_vpn(self):
+        vpn_tab(self,LANG)
+    def data_buttons(self,group):
+        row=QHBoxLayout()
+        for ru,en,fn in [("Кэш","Cache",lambda:self.parent().engine.clearHttpCache()),("Cookies","Cookies",lambda:self.parent().engine.cookieStore().deleteAllCookies()),("История","History",self.parent().clear)]:
+            label=en if LANG else ru
+            btn=QPushButton(label)
+            btn.clicked.connect(lambda _,f=fn,t=label: f() if t in ("History","История") or QMessageBox.question(self,"chrust",("Clear " if LANG else "Удалить ")+t+"?")==QMessageBox.Yes else None)
+            row.addWidget(btn)
+        group.addLayout(row)
+    def pick_folder(self):
+        self.paths.setText(QFileDialog.getExistingDirectory(self,"chrust",self.paths.text()) or self.paths.text())
+    def build(self):
+        outer=QHBoxLayout(self)
+        outer.setContentsMargins(18,18,18,18)
+        outer.setSpacing(18)
+        side=QVBoxLayout()
+        brand=QLabel("ch<span style='color:#858eff'>rust</span>")
+        brand.setObjectName("wordmark")
+        side.addWidget(brand)
+        side.addSpacing(22)
+        rail=QListWidget()
+        rail.setObjectName("rail")
+        rail.setFixedWidth(172)
+        rail.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        side.addWidget(rail)
+        outer.addLayout(side)
+        right=QVBoxLayout()
+        right.setSpacing(16)
+        self.sections=Sections(rail)
+        right.addWidget(self.sections,1)
+        outer.addLayout(right,1)
+        build_settings(self,bool(LANG))
+        footer=QHBoxLayout()
+        save=QPushButton("Apply" if LANG else "Применить")
         save.clicked.connect(self.apply)
         save.setObjectName("primary")
-        actions = QHBoxLayout()
-        actions.addStretch()
-        cancel = QPushButton("Cancel" if LANG else "Отмена")
+        cancel=QPushButton("Cancel" if LANG else "Отмена")
         cancel.clicked.connect(self.reject)
-        actions.addWidget(cancel)
-        actions.addWidget(save)
-        outer.addLayout(actions)
+        footer.addStretch()
+        footer.addWidget(cancel)
+        footer.addWidget(save)
+        right.addLayout(footer)
+        def select(index):
+            cancel.setVisible(index!=1)
+            save.setText(("Done" if LANG else "Готово") if index==1 else ("Apply" if LANG else "Применить"))
+            reveal(self.sections.widget(index))
+        self.sections.currentChanged.connect(select)
+        rail.setCurrentRow(0)
+        for btn in self.findChildren(QPushButton):btn.setAutoDefault(False)
     def pref(self,k,v):
         return self.store.value(k,v,type=type(v)) if self.store else v
 
     def update_engine(self):
-        from PySide6.QtWebEngineCore import QWebEngineSettings as S
         p=self.parent().engine
-        for key,val in self.values.items():
-            attr=getattr(S.WebAttribute,key,None)
-            if attr is not None:p.settings().setAttribute(attr,val)
-        p.settings().setFontSize(S.DefaultFontSize,int(self.fontsize.currentText()))
-        p.setSpellCheckEnabled(self.values["spell"])
-        p.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.AllowPersistentCookies if self.values["cookies"] and self.store else QWebEngineProfile.PersistentCookiesPolicy.NoPersistentCookies)
+        apply_engine(self,p)
         p.cookieStore().setCookieFilter(lambda req,block=self.values["third"]: not (block and req.thirdParty))
     def route(self,enabled,raw):
         from PySide6.QtNetwork import QNetworkProxyFactory
@@ -370,6 +235,7 @@ class Network(QDialog):
         QNetworkProxy.setApplicationProxy(proxy)
         self.active,self.raw=enabled,raw
         self.vpn_button.setStyleSheet("color:#13b982; font-weight:700" if enabled else "")
+        if self.parent()._engine is None:return
         self.probe=QWebEnginePage(self.parent().engine,self)
         self.probe.loadFinished.connect(self.probe.deleteLater)
         self.probe.setUrl(QUrl("http://127.0.0.1:0/"))
@@ -377,39 +243,18 @@ class Network(QDialog):
         if self.sections.currentIndex()==1:
             self.accept()
             return
-        if self.startup.currentIndex()==2 and not site(self.starturl.text()):
+        if not commit_form(self):
             QMessageBox.warning(self,"chrust","Invalid URL" if LANG else "Проверь адрес страницы запуска")
             return
-        self.values={k:w.isChecked() for k,w in self.options.items()}
-        self.folder=self.paths.text()
-        self.engine_name=self.provider.currentText()
-        self.lang=self.language.currentIndex()
-        self.dark,self.zoom=self.night.isChecked(),int(self.scale.currentText()[:-1])
-        if self.store:
-            for k,v in dict(self.values,search=self.engine_name,lang=self.lang,dark=self.dark,zoom=self.zoom,path=self.folder,fontsize=int(self.fontsize.currentText()),startup=self.startup.currentIndex(),starturl=self.starturl.text()).items(): self.store.setValue(k,v)
-            self.store.sync()
-        self.update_engine()
+        if self.parent()._engine is not None:self.update_engine()
         self.parent().configure()
         self.accept()
     def edit(self,suggest=False):
+        if self.sections is None:self.build()
         caption(self,self.dark)
+        reset_form(self)
         self.sections.setCurrentIndex(int(suggest))
-        self.language.setCurrentIndex(self.lang)
-        self.provider.setCurrentText(self.engine_name)
-        self.scale.setCurrentText(f"{self.zoom}%")
-        self.night.setChecked(self.dark)
-        for k,w in self.options.items():w.setChecked(self.values[k])
-        self.paths.setText(self.folder)
-        self.startup.setCurrentIndex(self.pref("startup",0))
-        self.starturl.setText(self.pref("starturl",""))
-        self.fontsize.setCurrentText(str(self.pref("fontsize",16)))
         return self.exec()==QDialog.Accepted
-
-def site(value):
-    value=value.strip()
-    if not value or any(c.isspace() for c in value):return None
-    u=QUrl(value if "://" in value else "https://"+value)
-    if u.isValid() and u.scheme() in ("https","http") and u.host() and not u.userInfo() and ("." in u.host() or u.host()=="localhost"):return u.toString()
 
 class Failure(QWidget):
     def __init__(self, tab, browser):
@@ -500,13 +345,119 @@ def shortcut_icon(url):
     return QIcon(pix)
 
 
+from PySide6.QtCore import Signal
+from shiboken6 import isValid
+
+class Strip(QTabBar):
+    def __init__(self,win):
+        super().__init__(win)
+        self.owner=win
+        self.press=None
+        self.ghost=None
+        self.setElideMode(Qt.ElideRight)
+        self.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Fixed)
+        self.setMinimumWidth(140)
+    def tabSizeHint(self,index):
+        return QSize(tab_width(max(120,self.owner.width()-90),self.count()),39)
+    def minimumTabSizeHint(self,index):
+        return self.tabSizeHint(index)
+    def mousePressEvent(self,event):
+        self.end()
+        super().mousePressEvent(event)
+        point=event.position().toPoint()
+        idx=self.tabAt(point)
+        if idx<0:return
+        if event.button()==Qt.RightButton:
+            page=self.owner.tabs.widget(idx)
+            if not page:return
+            menu=QMenu(self)
+            pin=menu.addAction("Keep active" if LANG else "Не выгружать из памяти")
+            pin.setCheckable(True)
+            pin.setChecked(page.residency.protected)
+            if menu.exec(event.globalPosition().toPoint())==pin and isValid(page):
+                page.residency.keep(pin.isChecked())
+        elif event.button()==Qt.LeftButton:
+            self.press=(idx,point)
+    def mouseMoveEvent(self,event):
+        if not self.press or not event.buttons() & Qt.LeftButton:
+            self.end()
+            return super().mouseMoveEvent(event)
+        idx,origin=self.press
+        point=event.position().toPoint()
+        if idx>=self.count():return self.end()
+        if not self.ghost:
+            if (point-origin).manhattanLength()<QApplication.startDragDistance():return
+            rect=self.tabRect(idx)
+            self.motion=Drag(idx,origin.x()-rect.x(),rect.width())
+            self.ghost=QLabel(self.owner)
+            self.ghost.setTextFormat(Qt.PlainText)
+            self.ghost.setObjectName("floatingTab")
+            self.ghost.setFixedSize(rect.size())
+            self.ghost.setText(self.fontMetrics().elidedText(self.tabText(idx).replace("&&","&"),Qt.ElideRight,rect.width()-34))
+            self.ghost.setAttribute(Qt.WA_TransparentForMouseEvents)
+            self.ghost.show()
+            self.ghost.raise_()
+            self.marker=QWidget(self.owner)
+            self.marker.setAttribute(Qt.WA_TransparentForMouseEvents)
+            self.marker.setStyleSheet("background:#8c91ff;border-radius:2px")
+            self.marker.resize(4,30)
+        cursor=self.mapTo(self.owner,point)
+        self.ghost.move(self.motion.position(cursor.x(),self.owner.width()),self.mapTo(self.owner,QPoint(0,0)).y())
+        rects=[self.tabRect(i) for i in range(self.count())]
+        self.dest=self.motion.target(point.x(),[(r.x(),r.width()) for r in rects])
+        r=rects[self.dest]
+        self.marker.move(self.mapTo(self.owner,QPoint(r.left() if self.dest<idx else r.right()-3,5)))
+        self.marker.setVisible(self.dest!=idx)
+        self.marker.raise_()
+    def mouseReleaseEvent(self,event):
+        move=(self.press[0],self.dest) if self.ghost and self.press else None
+        self.end()
+        super().mouseReleaseEvent(event)
+        if move and max(move)<self.count() and move[0]!=move[1]:
+            self.moveTab(*move)
+            self.setCurrentIndex(move[1])
+    def end(self):
+        if self.ghost:
+            for widget in (self.ghost,self.marker):
+                widget.hide()
+                widget.deleteLater()
+        self.press=self.ghost=None
+    def keyPressEvent(self,event):
+        if event.key()==Qt.Key_Escape:self.end()
+        super().keyPressEvent(event)
+
 class Tab(QWidget):
-    def __init__(self, browser):
-        super().__init__(browser.tabs)
-        from PySide6.QtWidgets import QStackedLayout
-        self.stack = QStackedLayout(self)
-        self.view = QWebEngineView(self)
-        self.view.setPage(QWebEnginePage(browser.engine, self.view))
+    loadFinished=Signal(bool)
+    urlChanged=Signal(QUrl)
+    iconChanged=Signal(QIcon)
+    titleChanged=Signal(str)
+    def url(self):return self.view.url() if self.view else self.pending
+    def title(self):return self.view.title() if self.view else self.pending.host()
+    def page(self):return self.view.page()
+    def back(self):
+        if self.view:self.view.back()
+    def forward(self):
+        if self.view:self.view.forward()
+    def reload(self):
+        if self.view:self.view.reload()
+    def setUrl(self,url):
+        if not self.view:self.create_web()
+        self.view.setUrl(url)
+    def create_web(self):
+        browser=self.browser
+        profile=browser.engine
+        self.view=QWebEngineView(self)
+        self.view.setPage(QWebEnginePage(profile,self.view))
+        self.view.setZoomFactor(browser.network.zoom/100)
+        self.view.setFocusPolicy(Qt.StrongFocus)
+        self.setFocusProxy(self.view)
+        self.stack.addWidget(self.view)
+        self.stack.setCurrentWidget(self.view)
+        self.failure=Failure(self,browser)
+        self.failure.setGeometry(self.rect())
+        self.view.loadStarted.connect(self.residency.navigated)
+        for name in ("loadFinished","urlChanged","titleChanged","iconChanged"):
+            getattr(self.view,name).connect(getattr(self,name).emit)
         def fullscreen(req):
             if req.toggleOn() and QMessageBox.question(self,"chrust",req.origin().host()+(" • Fullscreen?" if LANG else " • Разрешить полный экран?"))!=QMessageBox.Yes:
                 req.reject()
@@ -514,14 +465,49 @@ class Tab(QWidget):
             req.accept()
             if req.toggleOn():browser.showFullScreen()
             else:browser.showNormal()
-        self.view.page().fullScreenRequested.connect(fullscreen)
-        for name in ("url","page","title","setUrl","setZoomFactor","urlChanged","loadFinished",
-                     "titleChanged","iconChanged","back","forward","reload"):
-            setattr(self, name, getattr(self.view, name))
-        self.setFocusProxy(self.view)
+        self.page().fullScreenRequested.connect(fullscreen)
+        self.page().lifecycleStateChanged.connect(self.lifecycle)
+        if self.home:
+            self.home.hide()
+            self.stack.removeWidget(self.home)
+            self.home.deleteLater()
+        else:
+            browser.strip.setTabTextColor(browser.tabs.indexOf(self),QColor())
+        self.home=self.search=self.links=self.logo=None
+    def lifecycle(self,state):
+        i=self.browser.tabs.indexOf(self)
+        if i>=0:
+            asleep=state==QWebEnginePage.LifecycleState.Discarded
+            self.browser.strip.setTabTextColor(i,QColor("#8691ac") if asleep else QColor())
+            self.browser.strip.setTabToolTip(i,("Sleeping" if LANG else "Выгружена из памяти") if asleep else self.title())
+    def selected(self,yes):
+        self.residency.visible(yes)
+        if not yes:return
+        if not self.view and not self.pending.isEmpty():
+            self.setUrl(self.pending)
+        if self.view and self.page().lifecycleState()!=QWebEnginePage.LifecycleState.Active:
+            self.page().setLifecycleState(QWebEnginePage.LifecycleState.Active)
+    def reduce(self,delay):
+        if not self.view:return
+        ticket=self.residency.inspect(delay,blocked(self))
+        if ticket is None:return
+        def checked(clean):
+            if not isValid(self) or not isValid(self.view):return
+            if self.residency.approve(ticket,clean is True and not blocked(self) and self.browser.network.delay>0):
+                self.page().setLifecycleState(QWebEnginePage.LifecycleState.Discarded)
+        self.page().runJavaScript("globalThis.chrustCanSleep?.() === true",1,checked)
+
+    def __init__(self, browser,pending=None):
+        super().__init__(browser.tabs)
+        from PySide6.QtWidgets import QStackedLayout
+        self.stack = QStackedLayout(self)
+        self.browser=browser
+        self.residency=Residency()
+        self.pending=pending or QUrl()
+        self.view=self.home=None
+        if pending:return
         self.home = QWidget(self)
         self.stack.addWidget(self.home)
-        self.stack.addWidget(self.view)
         self.home.setObjectName("home")
         layout = QVBoxLayout(self.home)
         layout.setContentsMargins(26, 12, 26, 12)
@@ -564,11 +550,9 @@ class Tab(QWidget):
         layout.addStretch(5)
         self.configure(browser)
         reveal(self.home)
-        self.failure = Failure(self, browser)
-        self.urlChanged.connect(lambda url: self.stack.setCurrentIndex(int(not url.isEmpty())))
-        self.view.loadStarted.connect(lambda: self.stack.setCurrentIndex(1))
 
     def shortcuts(self,browser):
+        if not self.home:return
         net=browser.network
         while self.links.count():
             old=self.links.takeAt(0).widget()
@@ -633,6 +617,10 @@ class Tab(QWidget):
         for i in range(browser.tabs.count()):browser.tabs.widget(i).shortcuts(browser)
 
     def configure(self, browser):
+        if self.view:
+            self.view.setZoomFactor(browser.network.zoom/100)
+            return
+        if not self.home:return
         self.shortcuts(browser)
         word = browser.network.engine_name
         color = "#a7afff" if browser.network.dark else "#4857d6"
@@ -643,7 +631,7 @@ class Tab(QWidget):
             palette = field.palette()
             palette.setColor(QPalette.PlaceholderText, QColor("#c1c8df" if browser.network.dark else "#616c88"))
             field.setPalette(palette)
-        self.setZoomFactor(browser.network.zoom/100)
+
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -666,7 +654,7 @@ class Downloads(QDockWidget):
         self.setWidget(scroll)
         browser.addDockWidget(Qt.BottomDockWidgetArea, self)
         self.hide()
-        browser.engine.downloadRequested.connect(self.request)
+
         QShortcut(QKeySequence("Ctrl+J"), browser).activated.connect(self.toggle)
 
     def toggle(self):
@@ -724,18 +712,22 @@ class Browser(QMainWindow):
         self.domains = DomainList()
         self.new_title = ("New tab" if LANG else "Новая вкладка")
         self.network = Network(self, None if private else folder)
-        self.engine = QWebEngineProfile(self) if private else QWebEngineProfile.defaultProfile()
-        self.network.update_engine()
+        self.private=private
+        self._engine=None
+        self.sweep=QTimer(self)
+        self.sweep.setInterval(5000)
+        self.sweep.timeout.connect(self.conserve)
+        self.sweep.start()
         self.setWindowTitle(("chrust · Private window" if LANG else "chrust · Приватное окно") if private else ("chrust" if LANG else "chrust"))
         self.resize(1160, 780)
         self.tabs = QTabWidget()
         self.tabs.tabBar().hide()
-        self.strip = QTabBar()
+        self.strip = Strip(self)
         self.strip.setDrawBase(False)
         self.strip.setExpanding(False)
         self.strip.setUsesScrollButtons(True)
         self.strip.setTabsClosable(True)
-        self.strip.setMovable(True)
+        self.strip.setMovable(False)
         self.strip.currentChanged.connect(self.tabs.setCurrentIndex)
         self.strip.tabCloseRequested.connect(lambda i: action(self, "close", i))
         self.strip.tabMoved.connect(lambda a,b: self.tabs.tabBar().moveTab(a,b))
@@ -743,81 +735,58 @@ class Browser(QMainWindow):
         top = QToolBar()
         top.setMovable(False)
         top.setObjectName("strip")
-        top.addWidget(self.strip)
+        wrap=QWidget()
+        strip_layout=QHBoxLayout(wrap)
+        strip_layout.setContentsMargins(0,0,0,0)
+        strip_layout.setSpacing(4)
+        strip_layout.addWidget(self.strip)
+        top.addWidget(wrap)
         self.addToolBar(top)
         self.addToolBarBreak()
         self.tabs.tabBar().hide()
         self.setCentralWidget(self.tabs)
-        bar = QToolBar()
-        bar.setMovable(False)
-        self.addToolBar(bar)
-        for key, label, shortcut, hint in [
-            ("back", "←", "Alt+Left", ("Back" if LANG else "Назад")),
-            ("forward", "→", "Alt+Right", ("Forward" if LANG else "Вперёд")),
-            ("reload", "↻", "Ctrl+R", ("Reload" if LANG else "Обновить")),
-            ("new", "+", "Ctrl+T", ("New tab" if LANG else "Новая вкладка")),
-        ]:
-            button = QPushButton(label)
-            setattr(self, key, button)
-            button.setToolTip(f"{hint} ({shortcut})")
-            button.setShortcut(QKeySequence(shortcut))
-            button.clicked.connect(lambda checked=False, cmd=key: action(self, cmd, -1))
-            (top if key == "new" else bar).addWidget(button)
-        self.address = QLineEdit()
-
-        bar.addWidget(self.address)
-        self.star = QPushButton("☆")
-        self.star.setToolTip(("Toggle bookmark (Ctrl+D)" if LANG else "Добавить или убрать закладку (Ctrl+D)"))
-        self.star.clicked.connect(self.bookmark)
-        bar.addWidget(self.star)
-        self.downloads = Downloads(self)
-        button = self.download_button = QPushButton()
-        button.setToolTip(("Downloads (Ctrl+J)" if LANG else "Загрузки (Ctrl+J)"))
-        button.clicked.connect(self.downloads.toggle)
-        bar.addWidget(button)
-        bar.addWidget(self.network.vpn_button)
-        bar.addWidget(self.network.button)
-        self.library = QMenu(self)
-        self.library.aboutToShow.connect(self.populate)
-        menu = self.more = QPushButton()
-        menu.setToolTip(("Bookmarks, history and tabs" if LANG else "Закладки, история и вкладки"))
-        menu.setMenu(self.library)
-        bar.addWidget(menu)
-        QShortcut(QKeySequence("Ctrl+D"), self).activated.connect(self.bookmark)
-        QShortcut(QKeySequence("Ctrl+H"), self).activated.connect(menu.showMenu)
-        self.address.returnPressed.connect(lambda: action(self, "go", -1))
-        self.tabs.currentChanged.connect(self.refresh)
-        self.tabs.tabCloseRequested.connect(lambda i: action(self, "close", i))
-        for keys, cmd in [("Ctrl+L", "focus"), ("Ctrl+W", "close")]:
-            QShortcut(QKeySequence(keys), self).activated.connect(
-                lambda cmd=cmd: action(self, cmd, -1))
+        build_toolbar(self,strip_layout,Downloads,bool(LANG))
         self.configure()
         action(self, "new", -1)
-        if self.network.startup.currentIndex()==1 and self.data.session:
-            self.tabs.currentWidget().setUrl(QUrl(self.data.session[0]))
-            for u in self.data.session[1:]:self.open_url(u)
-        elif self.network.startup.currentIndex()==2:
-            u=site(self.network.starturl.text())
+        if self.network.launch_mode==1 and self.data.session:
+            self.restore()
+        elif self.network.launch_mode==2:
+            u=site(self.network.start_page)
             if u:self.tabs.currentWidget().setUrl(QUrl(u))
 
     def configure(self):
         dark = self.network.dark
-        self.setStyleSheet(theme(dark))
+        self.setStyleSheet(theme(dark)+"QLabel#floatingTab{background:#565cff;color:white;font-size:13px;border-radius:12px;padding:0 12px}")
         caption(self, dark)
-        for key in ("back", "forward", "reload", "new"):
-            button = getattr(self, key)
-            button.setText("")
-            button.setIcon(symbol(key, dark))
-        self.network.button.setText("")
-        self.network.button.setIcon(symbol("settings", dark, self.network.active))
-        self.download_button.setIcon(symbol("save", dark))
-        self.more.setIcon(symbol("menu", dark))
-        self.update_star()
-        self.provider = self.network.engine_name
-        self.address.setPlaceholderText((f"Search {self.provider} or type an address" if LANG else f"Поиск в {self.provider} или адрес сайта"))
+        paint_toolbar(self,bool(LANG))
         for i in range(self.tabs.count()):
             self.tabs.widget(i).configure(self)
 
+    @property
+    def engine(self):
+        global QWebEngineView,QWebEnginePage
+        if self._engine is not None:return self._engine
+        from PySide6.QtWebEngineCore import QWebEngineProfile,QWebEnginePage,QWebEngineScript
+        from PySide6.QtWebEngineWidgets import QWebEngineView
+        self._engine = QWebEngineProfile(self) if self.private else QWebEngineProfile.defaultProfile()
+        self.network.update_engine()
+        script=QWebEngineScript()
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setWorldId(1)
+        script.setSourceCode(guard_script())
+        self.engine.scripts().insert(script)
+        self._engine.downloadRequested.connect(self.downloads.request)
+        return self._engine
+
+    def callback(self,command):
+        return lambda checked=False:action(self,command,-1)
+
+    def selection(self,idx):
+        for i in range(self.tabs.count()):self.tabs.widget(i).selected(i==idx)
+    def conserve(self):
+        if not self.network.delay:return
+        for i in range(self.tabs.count()):
+            if i!=self.tabs.currentIndex():self.tabs.widget(i).reduce(self.network.delay)
     def refresh(self, *args):
         page = self.tabs.currentWidget()
         if page:
@@ -825,14 +794,7 @@ class Browser(QMainWindow):
             loaded = not page.url().isEmpty()
             self.back.setEnabled(loaded)
             self.forward.setEnabled(loaded)
-        self.update_star()
-
-    def update_star(self):
-        page = self.tabs.currentWidget()
-        url = page.url() if page else QUrl()
-        self.star.setEnabled(url.scheme() in ("http", "https"))
-        self.star.setText("")
-        self.star.setIcon(symbol("star", self.network.dark, self.data.marked(url.toString())))
+        refresh_star(self)
 
     def save(self, method, *args):
         try:
@@ -844,15 +806,14 @@ class Browser(QMainWindow):
         page = self.tabs.currentWidget()
         if page:
             self.save(self.data.toggle, page.url().toString(), page.title())
-            self.update_star()
+            refresh_star(self)
 
     def open_url(self, url):
         action(self, "new", -1)
         self.tabs.currentWidget().setUrl(QUrl(url))
 
     def restore(self):
-        for url in self.data.session:
-            self.open_url(url)
+        restore_session(self,self.data.session)
 
     def populate(self):
         self.library.clear()
@@ -882,8 +843,8 @@ class Browser(QMainWindow):
         self.save(self.data.remember, urls if self.network.values["history"] else [])
         super().closeEvent(event)
 
-    def make_page(self):
-        page = Tab(self)
+    def make_page(self,pending=None):
+        page = Tab(self,pending)
 
         def title(text):
             i = self.tabs.indexOf(page)
@@ -928,6 +889,7 @@ def language():
     return QSettings(str(folder/"network.ini"), QSettings.IniFormat).value("lang", default, type=int)
 
 
+QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
 app = QApplication(["chrust"])
 app.setWindowIcon(QIcon("assets/chrust.ico"))
 app.setApplicationDisplayName("chrust")
@@ -943,6 +905,31 @@ if os.name == "nt":
 window = Browser()
 window.show()
 if os.getenv("CHRUST_TEST"):
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtCore import QEvent,QPointF
+    def drag_check():
+        strip=window.strip
+        original=window.tabs.currentWidget()
+        window.new.click()
+        app.processEvents()
+        dest=window.tabs.currentWidget()
+        start=strip.tabRect(0).center()
+        end=QPoint(window.width()+100,start.y())
+        def send(kind,pos,key,buttons):
+            event=QMouseEvent(kind,QPointF(pos),QPointF(strip.mapToGlobal(pos)),key,buttons,Qt.NoModifier)
+            QApplication.sendEvent(strip,event)
+        send(QEvent.MouseButtonPress,start,Qt.LeftButton,Qt.LeftButton)
+        send(QEvent.MouseMove,end,Qt.NoButton,Qt.LeftButton)
+        assert strip.ghost and strip.ghost.width()==strip.tabRect(0).width()
+        assert strip.ghost.geometry().right()<window.width()
+        send(QEvent.MouseButtonRelease,end,Qt.LeftButton,Qt.NoButton)
+        assert strip.ghost is None and window.tabs.widget(1)==original
+        assert window.tabs.currentWidget()==original and window.tabs.widget(0)==dest
+        action(window,"close",0)
+        assert window.tabs.currentWidget()==original and window._engine is None
+    drag_check()
+    window.network.build()
+    reset_form(window.network)
     assert not app.windowIcon().isNull()
     assert window.provider == "Google" and window.strip.count() == 1
     assert window.new_title == ("New tab" if LANG else "Новая вкладка")
@@ -955,7 +942,7 @@ if os.getenv("CHRUST_TEST"):
         dialog.findChild(QPushButton).click()
     QTimer.singleShot(30,add_sample)
     page.change(window)
-    assert window.network.quick[-1]==["Sample","https://example.org"]
+    assert window.network.quick[-1]==["Sample",site("example.org")]
     assert json.loads(window.network.store.value("quick09"))[-1][0]=="Sample"
     assert page.links.count()==6
     from nacl.public import PublicKey,SealedBox
@@ -991,7 +978,7 @@ if os.getenv("CHRUST_TEST"):
     def verify(ok):
         global passed
         assert ok and page.title() == "Test"
-        assert page.home.isHidden()
+        assert page.home is None
         window.bookmark()
         assert window.data.marked(url)
         assert bool(window.data.history) != bool(os.getenv("CHRUST_PRIVATE"))
@@ -1059,7 +1046,7 @@ if os.getenv("CHRUST_TEST"):
             assert test.failure.isVisible(), test.failure.details.text()
             assert "451" in test.failure.details.text() and test.failure.offer.isVisible()
             net = window.network
-            assert not hasattr(net,"pool") and site("example.org")=="https://example.org"
+            assert not hasattr(net,"pool") and site("example.org")=="https://example.org/"
             assert not site("javascript:alert(1)")
             key=Pair()
             key.close()

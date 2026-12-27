@@ -33,7 +33,7 @@ Function Preflight
   StrCpy $3 0
   !insertmacro Probe "$INSTDIR\chrust.exe"
   !insertmacro Probe "$INSTDIR\Uninstall.exe"
-  !include "probe-list.nsh"
+  !include "/tmp/probe-list.nsh"
   Return
   busy:
   MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(Busy)" /SD IDCANCEL IDRETRY retry
