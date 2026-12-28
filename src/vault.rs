@@ -2,7 +2,7 @@
 //! No machine-wide key and no plaintext fallback.
 use pyo3::{prelude::*, types::PyBytes};
 #[cfg(windows)]
-mod dpapi {
+pub(crate) mod dpapi {
     use std::{
         ffi::c_void,
         io,

@@ -50,6 +50,24 @@ pub fn populate_library(window: &Bound<'_, PyAny>, en: bool) -> PyResult<()> {
         },
         window.getattr("free_memory")?,
     )?;
+    menu_action(
+        &menu,
+        if en {
+            "Password manager"
+        } else {
+            "Менеджер паролей"
+        },
+        window.getattr("manage_passwords")?,
+    )?;
+    menu_action(
+        &menu,
+        if en {
+            "Autofill\tCtrl+Shift+L"
+        } else {
+            "Автозаполнение\tCtrl+Shift+L"
+        },
+        window.getattr("fill_password")?,
+    )?;
     menu.call_method0("addSeparator")?;
     for (field, ru, eng) in [
         ("bookmarks", "Закладки", "Bookmarks"),

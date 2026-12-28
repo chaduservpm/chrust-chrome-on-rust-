@@ -195,6 +195,10 @@ class Network(QDialog):
         right.addWidget(self.sections,1)
         outer.addLayout(right,1)
         build_settings(self,bool(LANG))
+        passwords=QPushButton("Passwords" if LANG else "Пароли")
+        passwords.setObjectName("utility")
+        passwords.clicked.connect(self.parent().manage_passwords)
+        side.addWidget(passwords)
         footer=QHBoxLayout()
         save=QPushButton("Apply" if LANG else "Применить")
         save.clicked.connect(self.apply)
@@ -648,6 +652,7 @@ class Browser(QMainWindow):
         windows.append(self)
         QShortcut(QKeySequence("Ctrl+N"),self).activated.connect(self.new_window)
         self.find_target=None
+        QShortcut(QKeySequence("Ctrl+Shift+L"),self).activated.connect(self.fill_password)
         for keys,slot in [("Ctrl+F",self.begin_find),("F3",self.find_next),("Shift+F3",self.find_previous),("Ctrl+Shift+M",self.free_memory)]:
             QShortcut(QKeySequence(keys),self).activated.connect(slot)
 
@@ -813,6 +818,14 @@ class Browser(QMainWindow):
 
     def open_callback(self,url):
         return lambda checked=False:self.open_url(url)
+
+    def manage_passwords(self):
+        load_passwords(globals())
+        password_manager(self)
+
+    def fill_password(self):
+        load_passwords(globals())
+        password_manager(self,True)
 
     def edit_preferences(self):
         self.network.edit()

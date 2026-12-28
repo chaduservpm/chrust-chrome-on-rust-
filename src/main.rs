@@ -6,6 +6,8 @@ mod launchpad;
 mod library;
 mod memory;
 mod network;
+mod password_csv;
+mod passwords;
 mod preferences;
 mod profile;
 mod tabs;
@@ -154,11 +156,22 @@ fn load_vpn(scope: &Bound<'_, PyDict>) -> PyResult<()> {
     Ok(())
 }
 
+#[pyfunction]
+fn load_passwords(scope: &Bound<'_, PyDict>) -> PyResult<()> {
+    if !scope.contains("password_manager")? {
+        scope
+            .py()
+            .run(script!("password_ui.py"), Some(scope), None)?;
+    }
+    Ok(())
+}
 fn main() -> PyResult<()> {
     #[cfg(windows)]
     std::env::set_current_dir(std::env::current_exe()?.parent().unwrap())?;
     Python::with_gil(|py| {
         let globals = PyDict::new(py);
+        globals.set_item("PasswordBook", py.get_type::<passwords::PasswordBook>())?;
+        globals.set_item("load_passwords", wrap_pyfunction!(load_passwords, py)?)?;
         globals.set_item(
             "ensure_downloads",
             wrap_pyfunction!(download::ensure_downloads, py)?,

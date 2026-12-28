@@ -213,6 +213,17 @@ pub fn apply_engine(net: &Bound<'_, PyAny>, profile: &Bound<'_, PyAny>) -> PyRes
             net.getattr("font_points")?,
         ),
     )?;
+    for key in [
+        "AllowRunningInsecureContent",
+        "LocalContentCanAccessRemoteUrls",
+        "LocalContentCanAccessFileUrls",
+        "JavascriptCanPaste",
+        "HyperlinkAuditingEnabled",
+    ] {
+        if attrs.hasattr(key)? {
+            settings.call_method1("setAttribute", (attrs.getattr(key)?, false))?;
+        }
+    }
     profile.call_method1("setSpellCheckEnabled", (values.get_item("spell")?,))?;
     let persist = values.get_item("cookies")?.is_truthy()? && !net.getattr("store")?.is_none();
     let policy = if persist {
