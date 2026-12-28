@@ -1,0 +1,21 @@
+name: Publish Windows setup
+on:
+  push:
+    branches: [verify-chrust-0900]
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          cat setup.?? > chrust-0.90.0-Setup-x64.exe
+          echo "406f077af1b50a9d575aa1376f62eae1802194e1ee6413c65d9be410524abcc2  chrust-0.90.0-Setup-x64.exe" | sha256sum -c
+          gh release create v0.90.0 chrust-0.90.0-Setup-x64.exe --target dbad36f2aeef57cd28ccfa8ca46c36408a832438 --prerelease --title "chrust 0.90.0 · Windows x64" --notes "Управление звуком и масштабом вкладки, предупреждения при загрузке, разрешения сайтов. Сборка без тестирования. Закройте браузер перед установкой. Экспериментальная сборка без цифровой подписи. SHA-256 — 406f077af1b50a9d575aa1376f62eae1802194e1ee6413c65d9be410524abcc2"
+        env:
+          GH_TOKEN: ${{ github.token }}
