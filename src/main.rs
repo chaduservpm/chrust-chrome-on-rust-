@@ -1,6 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod activation;
 mod connection;
+mod consent;
 mod dialogs;
 mod download;
 mod download_guard;
@@ -181,6 +182,7 @@ fn main() -> PyResult<()> {
     std::env::set_current_dir(std::env::current_exe()?.parent().unwrap())?;
     Python::with_gil(|py| {
         let globals = PyDict::new(py);
+        globals.set_item("Consent", py.get_type::<consent::Consent>())?;
         globals.set_item(
             "apply_settings",
             wrap_pyfunction!(settings_actions::apply_settings, py)?,

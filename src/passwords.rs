@@ -1,3 +1,4 @@
+use crate::consent::Consent;
 use crate::password_csv as csv;
 use pyo3::{exceptions::PyValueError, prelude::*};
 use serde::{Deserialize, Serialize};
@@ -182,6 +183,11 @@ impl PasswordBook {
         origin(url).unwrap_or_default()
     }
 
+    fn reveal_password(&self, index: usize, mut proof: PyRefMut<'_, Consent>) -> PyResult<String> {
+        proof.consume("view")?;
+        let login = self.records.get(index).ok_or_else(|| error("changed"))?;
+        Ok(login.password.clone())
+    }
     fn entries(&self) -> PyResult<Vec<(usize, String, String, String)>> {
         self.records
             .iter()
@@ -233,7 +239,12 @@ impl PasswordBook {
     fn cancel(&mut self) {
         self.pending.clear();
     }
-    fn commit(&mut self, replace: bool) -> PyResult<()> {
+    fn commit(&mut self, replace: bool, proof: Option<PyRefMut<'_, Consent>>) -> PyResult<()> {
+        if replace {
+            proof
+                .ok_or_else(|| error("verification"))?
+                .consume("replace")?;
+        }
         if self.pending.is_empty() {
             return Ok(());
         }
@@ -256,7 +267,8 @@ impl PasswordBook {
         }
         Ok(())
     }
-    fn remove(&mut self, index: usize) -> PyResult<()> {
+    fn remove(&mut self, index: usize, mut proof: PyRefMut<'_, Consent>) -> PyResult<()> {
+        proof.consume("delete")?;
         if index >= self.records.len() {
             return Err(error("changed"));
         }
@@ -264,7 +276,8 @@ impl PasswordBook {
         next.remove(index);
         self.save(next)
     }
-    fn export_csv(&self, path: PathBuf) -> PyResult<()> {
+    fn export_csv(&self, path: PathBuf, mut proof: PyRefMut<'_, Consent>) -> PyResult<()> {
+        proof.consume("export")?;
         csv::require_csv(&path).map_err(PyValueError::new_err)?;
         if self.records.is_empty() {
             return Err(error("empty"));
@@ -286,7 +299,13 @@ impl PasswordBook {
         }
         Ok(())
     }
-    fn fill_script(&self, index: usize, current: &str) -> PyResult<String> {
+    fn fill_script(
+        &self,
+        index: usize,
+        current: &str,
+        mut proof: PyRefMut<'_, Consent>,
+    ) -> PyResult<String> {
+        proof.consume("fill")?;
         let item = self.records.get(index).ok_or_else(|| error("changed"))?;
         let site = origin(current).map_err(error)?;
         if !site.starts_with("https://") || origin(&item.url).map_err(error)? != site {

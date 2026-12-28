@@ -39,6 +39,10 @@ pub fn vault_message(reason: &str, en: bool) -> String {
             "Хранилище изменилось. Открой менеджер заново.",
             "Vault changed. Reopen the manager.",
         ),
+        "verification" => (
+            "Windows не подтвердила личность. Проверьте настройку Windows Hello и повторите попытку.",
+            "Verification failed or canceled. Check Windows Hello settings and try again.",
+        ),
         "vault" => (
             "Windows не удалось открыть хранилище. Проверь учётную запись Windows.",
             "Cannot open vault. Check the Windows account.",
@@ -88,9 +92,9 @@ pub fn vault_dialog<'a>(owner: &Obj<'a>, en: bool) -> PyResult<Vec<Obj<'a>>> {
     heading.call_method1("addWidget", (&count,))?;
     layout.call_method1("addLayout", (&heading,))?;
     let help = if en {
-        "Windows DPAPI   ·   Ctrl+Shift+L to fill on the current site"
+        "Click to reveal with Windows Hello   ·   Ctrl+Shift+L to fill"
     } else {
-        "Windows DPAPI   ·   Ctrl+Shift+L для заполнения на текущем сайте"
+        "Нажмите для просмотра через Windows Hello   ·   Ctrl+Shift+L для заполнения"
     };
     let hint = w.getattr("QLabel")?.call1((help,))?;
     hint.call_method1("setObjectName", ("hint",))?;

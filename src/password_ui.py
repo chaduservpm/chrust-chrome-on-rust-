@@ -1,5 +1,50 @@
 # Loaded on demand, only for the regular Windows profile.
 from PySide6.QtWidgets import QInputDialog
+from PySide6.QtCore import QEventLoop,QEvent
+
+class SecretDialog(QDialog):
+    def __init__(self,parent):
+        super().__init__(parent)
+        self.idle=QTimer(self)
+        self.idle.setSingleShot(True)
+        self.idle.setTimerType(Qt.PreciseTimer)
+        self.idle.setInterval(5*60*1000)
+        self.idle.timeout.connect(self.reject)
+
+    def eventFilter(self,obj,event):
+        if event.spontaneous() and event.type() in (
+            QEvent.KeyPress,QEvent.MouseButtonPress,QEvent.MouseMove,
+            QEvent.Wheel,QEvent.TouchBegin,QEvent.TouchUpdate):
+            self.idle.start()
+        return False
+
+    def display(self):
+        for widget in [self]+self.findChildren(QWidget):
+            widget.setMouseTracking(True)
+            widget.installEventFilter(self)
+        self.idle.start()
+        try:self.exec()
+        finally:self.idle.stop()
+
+
+def verify_windows(owner,purpose):
+    proof=Consent(int(owner.winId()),purpose,bool(LANG))
+    deadline=monotonic()+120
+    loop=QEventLoop()
+    timer=QTimer()
+    timer.timeout.connect(loop.quit)
+    timer.start(80)
+    try:
+        while proof.pending():
+            if monotonic()>=deadline or not isValid(owner) or not owner.isVisible():
+                raise ValueError("0:verification")
+            loop.exec(QEventLoop.ExcludeUserInputEvents)
+        if not isValid(owner) or not owner.isVisible():
+            raise ValueError("0:verification")
+        return proof
+    finally:
+        timer.stop()
+
 
 def password_manager(browser,fill=False):
     def tr(ru,en):return en if LANG else ru
@@ -24,7 +69,10 @@ def password_manager(browser,fill=False):
         label,ok=QInputDialog.getItem(browser,title,tr("Заполнить на ","Fill on ")+origin,labels,0,False)
         if not ok or not isValid(page) or browser.tabs.currentWidget()!=page or page.page().isLoading():return
         try:
-            script=book.fill_script(options[labels.index(label)][0],bytes(page.url().toEncoded()).decode("ascii"))
+            navigation=page.navigation_id
+            proof=verify_windows(browser,"fill")
+            if not isValid(page) or browser.tabs.currentWidget()!=page or page.navigation_id!=navigation or page.page().isLoading():return
+            script=book.fill_script(options[labels.index(label)][0],bytes(page.url().toEncoded()).decode("ascii"),proof)
             def done(result):
                 if isValid(browser) and browser.tabs.currentWidget()==page:
                     browser.statusBar().showMessage(tr("Данные заполнены","Filled") if result is True else tr("Нет подходящей формы. Проверь адрес и очисти поля.","No suitable form. Check the address and clear the fields."),4000)
@@ -38,7 +86,7 @@ def password_manager(browser,fill=False):
     def confirm(counts):
         choice=confirm_logins(dialog,counts,bool(LANG))
         if not choice:return book.cancel()
-        book.commit(choice==2)
+        book.commit(choice==2,verify_windows(dialog,"replace") if choice==2 else None)
         refresh()
     def add():
         try:
@@ -55,15 +103,54 @@ def password_manager(browser,fill=False):
         if QMessageBox.warning(dialog,title,warning,QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
         path=QFileDialog.getSaveFileName(dialog,tr("Экспорт","Export"),"chrust-passwords.csv","CSV (*.csv)")[0]
         if path:
-            try:book.export_csv(Path(path))
+            try:book.export_csv(Path(path),verify_windows(dialog,"export"))
             except Exception as exc:failure(exc)
             else:notice(tr("CSV сохранён без шифрования.","Unencrypted CSV saved."))
     def delete():
         item=listing.currentItem()
         if not item:return
         if QMessageBox.question(dialog,title,tr("Удалить выбранную запись?","Delete selected login?"),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
-        try:book.remove(item.data(Qt.UserRole));refresh()
+        try:book.remove(item.data(Qt.UserRole),verify_windows(dialog,"delete"));refresh()
         except Exception as exc:failure(exc)
+    def show_login(item):
+        index=item.data(Qt.UserRole)
+        try:
+            secret=book.reveal_password(index,verify_windows(dialog,"view"))
+        except Exception as exc:return failure(exc)
+        popup=SecretDialog(dialog)
+        popup.setWindowTitle(tr("Сохранённый пароль","Saved password"))
+        popup.setMinimumWidth(420)
+        layout=QVBoxLayout(popup)
+        site=QLabel()
+        site.setTextFormat(Qt.PlainText)
+        site.setWordWrap(True)
+        site.setText(item.text())
+        layout.addWidget(site)
+        field=QLineEdit()
+        field.setMaxLength(65536)
+        field.setReadOnly(True)
+        field.setText(secret)
+        del secret
+        layout.addWidget(field)
+        hint=QLabel(tr("Скроется через 5 минут бездействия или при смене приложения.","Hidden after 5 minutes of inactivity or when switching apps."))
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        close=QPushButton(tr("Закрыть","Close"))
+        close.clicked.connect(popup.accept)
+        layout.addWidget(close)
+        def hide_secret(state):
+            if state!=Qt.ApplicationActive:popup.reject()
+        app.applicationStateChanged.connect(hide_secret)
+        try:popup.display()
+        finally:
+            app.applicationStateChanged.disconnect(hide_secret)
+            field.clear()
+            popup.deleteLater()
+    listing.itemClicked.connect(show_login)
+    enter=QShortcut(QKeySequence("Return"),listing)
+    enter.setContext(Qt.WidgetShortcut)
+    enter.activated.connect(lambda:show_login(listing.currentItem()) if listing.currentItem() else None)
     export,remove=vault_buttons(tools,add,import_csv,export_csv,delete,bool(LANG))
     listing.currentRowChanged.connect(lambda i:remove.setEnabled(i>=0))
     search.textChanged.connect(refresh)

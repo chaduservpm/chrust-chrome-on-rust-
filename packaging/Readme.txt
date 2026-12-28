@@ -1,4 +1,5 @@
 chrust 1.0.0 • Windows 10/11 x64 • Release
+Просмотр пароля — щелчок по записи, затем подтверждение Windows Hello.
 Ctrl+Shift+A — поиск вкладок и команд. Ctrl+M — звук. Ctrl+0 — сброс масштаба.
 CSV — url,username,password,comment,tags (UTF-8).
 Ctrl+Shift+L — заполнение по выбору на HTTPS. Экспорт CSV сохраняет пароли без шифрования.
