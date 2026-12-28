@@ -1,0 +1,21 @@
+name: Publish Windows setup
+on:
+  push:
+    branches: [verify-chrust-0800]
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          cat setup.?? > chrust-0.80.0-Setup-x64.exe
+          echo "e08990dc26cc2422d4a8d7a7877ebc0009bb701bdd17d061d88b01a2b42bd914  chrust-0.80.0-Setup-x64.exe" | sha256sum -c
+          gh release create v0.80.0 chrust-0.80.0-Setup-x64.exe --target bc676507395044be8e7b881c3e44cdb5ab53291d --prerelease --title "chrust 0.80.0 · Windows x64" --notes "Менеджер паролей Windows DPAPI, автозаполнение по Ctrl+Shift+L и проверка CSV. Экспорт без шифрования. Используйте тестовые учётные записи. Закройте браузер перед установкой. Экспериментальная сборка без цифровой подписи. SHA-256 — e08990dc26cc2422d4a8d7a7877ebc0009bb701bdd17d061d88b01a2b42bd914"
+        env:
+          GH_TOKEN: ${{ github.token }}
