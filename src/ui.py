@@ -312,34 +312,6 @@ class Failure(QWidget):
         tab.page().loadingChanged.connect(changed)
 
 
-def shortcut_icon(url):
-    pix = QPixmap(48,48)
-    pix.fill(Qt.transparent)
-    p = QPainter(pix)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(Qt.NoPen)
-    if "youtube" in url:
-        p.setBrush(QColor("#ff2446"))
-        p.drawRoundedRect(1,8,46,32,9,9)
-        p.setBrush(Qt.white)
-        p.drawPolygon([QPoint(19,15),QPoint(19,33),QPoint(34,24)])
-    elif "mail" in url:
-        p.setPen(QPen(QColor("#e54844"),7))
-        p.drawPolyline([QPoint(x,y) for x,y in [(5,40),(5,10),(24,24),(43,10),(43,40)]])
-    elif "maps" in url:
-        p.setBrush(QColor("#14a57c"))
-        p.drawEllipse(6,1,36,36)
-        p.drawPolygon([QPoint(9,29),QPoint(39,29),QPoint(24,47)])
-        p.setBrush(Qt.white)
-        p.drawEllipse(17,12,14,14)
-    else:
-        for i,(a,b,c,d) in enumerate([(6,38,24,6),(24,6,42,38),(42,38,6,38)]):
-            p.setPen(QPen(QColor(["#16ad7a","#ffbd30","#5274ef"][i]),10))
-            p.drawLine(a,b,c,d)
-    p.end()
-    return QIcon(pix)
-
-
 from PySide6.QtCore import Signal
 from shiboken6 import isValid
 
@@ -542,27 +514,15 @@ class Tab(QWidget):
         self.browser.restore()
 
     def shortcuts(self,browser):
-        if not self.home:return
-        net=browser.network
-        while self.links.count():
-            old=self.links.takeAt(0).widget()
-            old.hide()
-            old.deleteLater()
-        if not net.values["shortcuts"]:return
-        for i,(name,url) in enumerate(net.quick+[["＋",""]]):
-            b=QPushButton(name.replace("&","&&"))
-            b.setObjectName("quick")
-            b.setCursor(Qt.PointingHandCursor)
-            b.setMaximumWidth(146)
-            b.setToolTip(url or ("Add shortcut" if LANG else "Добавить ярлык"))
-            if url:
-                if QUrl(url).host() in ("www.youtube.com","maps.google.com","drive.google.com","mail.google.com"):b.setIcon(shortcut_icon(url))
-                b.clicked.connect(lambda _,u=url:self.setUrl(QUrl(u)))
-                b.setContextMenuPolicy(Qt.CustomContextMenu)
-                b.customContextMenuRequested.connect(lambda pos,j=i,w=b:self.change(self.browser,j,w.mapToGlobal(pos)))
-            else:
-                b.clicked.connect(lambda:self.change(self.browser))
-            self.links.addWidget(b,i//5,i%5,Qt.AlignCenter)
+        render_links(self,bool(LANG))
+
+    def bind_link(self,button,index,url):
+        if not url:
+            button.clicked.connect(lambda:self.change(self.browser))
+            return
+        button.clicked.connect(lambda:self.setUrl(QUrl(url)))
+        button.setContextMenuPolicy(Qt.CustomContextMenu)
+        button.customContextMenuRequested.connect(lambda pos:self.change(self.browser,index,button.mapToGlobal(pos)))
 
     def change(self,browser,index=None,pos=None):
         net=browser.network
@@ -578,8 +538,11 @@ class Tab(QWidget):
             net.quick.pop(index)
         else:
             d=QDialog(self)
+            d.setMinimumWidth(390)
             d.setWindowTitle("Shortcut" if LANG else "Ярлык сайта")
             f=QFormLayout(d)
+            f.setContentsMargins(22,22,22,22)
+            f.setSpacing(14)
             name,domain=QLineEdit(),QLineEdit()
             name.setMaxLength(32)
             domain.setPlaceholderText("example.org")
@@ -608,21 +571,7 @@ class Tab(QWidget):
             for i in range(w.tabs.count()):w.tabs.widget(i).shortcuts(w)
 
     def configure(self, browser):
-        if self.view:
-            self.view.setZoomFactor(browser.network.zoom/100)
-            return
-        if not self.home:return
-        self.shortcuts(browser)
-        word = browser.network.engine_name
-        color = "#a7afff" if browser.network.dark else "#4857d6"
-        self.logo.setText(f'<span style="font-size:54px;font-weight:600;letter-spacing:-2px">ch<span style="color:{color}">rust</span></span>')
-        self.search.setPlaceholderText(browser.address.placeholderText())
-        from PySide6.QtGui import QPalette
-        for field in (self.search, browser.address):
-            palette = field.palette()
-            palette.setColor(QPalette.PlaceholderText, QColor("#c1c8df" if browser.network.dark else "#616c88"))
-            field.setPalette(palette)
-
+        style_home(self,bool(LANG))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -748,6 +697,13 @@ class Browser(QMainWindow):
         strip_layout.setSpacing(4)
         strip_layout.addWidget(self.strip)
         top.addWidget(wrap)
+        finder=QPushButton("⌄")
+        finder.setObjectName("findTab")
+        finder.setToolTip(("Search tabs" if LANG else "Поиск по вкладкам")+"  Ctrl+Shift+A")
+        finder.setAccessibleName(finder.toolTip())
+        finder.clicked.connect(self.find_tab)
+        top.addWidget(finder)
+        QShortcut(QKeySequence("Ctrl+Shift+A"),self).activated.connect(self.find_tab)
         self.addToolBar(top)
         self.addToolBarBreak()
         self.tabs.tabBar().hide()
@@ -765,7 +721,7 @@ class Browser(QMainWindow):
 
     def configure(self):
         dark = self.network.dark
-        self.setStyleSheet(theme(dark)+"QLabel#floatingTab{background:#565cff;color:white;font-size:13px;border-radius:12px;padding:0 12px}")
+        self.setStyleSheet(theme(dark))
         caption(self, dark)
         paint_toolbar(self,bool(LANG))
         for i in range(self.tabs.count()):
@@ -842,26 +798,69 @@ class Browser(QMainWindow):
     def restore(self):
         restore_session(self,self.data.session)
 
+    def open_callback(self,url):
+        return lambda checked=False:self.open_url(url)
+
+    def edit_preferences(self):
+        self.network.edit()
+
     def populate(self):
-        self.library.clear()
-        self.library.addAction(("New window   Ctrl+N" if LANG else "Новое окно   Ctrl+N")).triggered.connect(self.new_window)
-        self.library.addAction(("Reopen closed tab   Ctrl+Shift+T" if LANG else "Вернуть вкладку   Ctrl+Shift+T")).triggered.connect(self.callback("reopen"))
-        self.library.addAction(("Settings" if LANG else "Настройки")).triggered.connect(lambda: self.network.edit())
-        for heading, entries in [(("Bookmarks" if LANG else "Закладки"), self.data.bookmarks),
-                                 (("History" if LANG else "История"), self.data.history)]:
-            group = self.library.addMenu(heading)
-            if not entries:
-                group.addAction(("Empty" if LANG else "Пока пусто")).setEnabled(False)
-            for url, title in entries:
-                label = f"{QUrl(url).host()}  ·  {title or url}"[:72]
-                item = group.addAction(label.replace("&", "&&"))
-                item.setStatusTip(url)
-                item.triggered.connect(lambda checked=False, u=url: self.open_url(u))
-        restore = self.library.addAction(("Restore previous tabs" if LANG else "Открыть вкладки прошлого сеанса"))
-        restore.setEnabled(bool(self.data.session))
-        restore.triggered.connect(self.restore)
-        clear = self.library.addAction(("Clear history and previous session" if LANG else "Очистить историю и прошлый сеанс"))
-        clear.triggered.connect(self.clear)
+        populate_library(self,bool(LANG))
+
+    def find_tab(self):
+        owners=[self]+[w for w in windows if w!=self]
+        catalog=TabIndex(owners,bool(LANG))
+        dialog=QDialog(self)
+        dialog.setObjectName("switcher")
+        dialog.setWindowTitle("Search tabs" if LANG else "Поиск по вкладкам")
+        dialog.resize(560,410)
+        layout=QVBoxLayout(dialog)
+        layout.setContentsMargins(18,18,18,18)
+        field=QLineEdit()
+        field.setMaxLength(200)
+        field.setClearButtonEnabled(True)
+        field.setPlaceholderText("Title or address" if LANG else "Название или адрес сайта")
+        results=QListWidget()
+        results.setObjectName("matches")
+        results.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        results.setTextElideMode(Qt.ElideRight)
+        hint=QLabel()
+        hint.setObjectName("hint")
+        layout.addWidget(field)
+        layout.addWidget(results,1)
+        layout.addWidget(hint)
+        rows=[]
+        def update(text):
+            rows[:]=catalog.matches(text)
+            results.clear()
+            results.addItems([row[2] for row in rows])
+            if rows:results.setCurrentRow(0)
+            hint.setText((("Found" if LANG else "Найдено")+"  "+str(len(rows))+"     ↑ ↓    Enter") if rows else ("No matching tabs" if LANG else "Вкладок не найдено"))
+        def choose(*_):
+            if results.currentRow()>=0:dialog.accept()
+        def step(delta):
+            if rows:results.setCurrentRow((results.currentRow()+delta)%len(rows))
+        for keys,delta in [("Up",-1),("Down",1)]:
+            shortcut=QShortcut(QKeySequence(keys),field)
+            shortcut.setContext(Qt.WidgetShortcut)
+            shortcut.activated.connect(lambda d=delta:step(d))
+        field.textChanged.connect(update)
+        field.returnPressed.connect(choose)
+        results.itemClicked.connect(choose)
+        results.itemActivated.connect(choose)
+        update("")
+        field.setFocus()
+        caption(dialog,self.network.dark)
+        reveal(results)
+        if dialog.exec() and 0<=results.currentRow()<len(rows):
+            wi,idx,_=rows[results.currentRow()]
+            w=owners[wi]
+            if isValid(w) and w in windows:
+                if w.isMinimized():w.showNormal()
+                w.tabs.setCurrentIndex(idx)
+                w.raise_()
+                w.activateWindow()
+        dialog.deleteLater()
 
     def clear(self):
         if QMessageBox.question(self, ("chrust" if LANG else "chrust"), ("Delete history and the previous session?" if LANG else "Удалить историю и список прошлого сеанса?")) == QMessageBox.Yes:

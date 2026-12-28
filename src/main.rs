@@ -2,6 +2,8 @@
 mod activation;
 mod download;
 mod home;
+mod launchpad;
+mod library;
 mod memory;
 mod network;
 mod preferences;
@@ -140,6 +142,16 @@ fn main() -> PyResult<()> {
     std::env::set_current_dir(std::env::current_exe()?.parent().unwrap())?;
     Python::with_gil(|py| {
         let globals = PyDict::new(py);
+        globals.set_item(
+            "populate_library",
+            wrap_pyfunction!(library::populate_library, py)?,
+        )?;
+        globals.set_item("TabIndex", py.get_type::<library::TabIndex>())?;
+        globals.set_item("style_home", wrap_pyfunction!(launchpad::style_home, py)?)?;
+        globals.set_item(
+            "render_links",
+            wrap_pyfunction!(launchpad::render_links, py)?,
+        )?;
         globals.set_item("vpn_panel", wrap_pyfunction!(vpn_panel::vpn_panel, py)?)?;
         globals.set_item("build_home", wrap_pyfunction!(home::build_home, py)?)?;
         globals.set_item("release_home", wrap_pyfunction!(home::release_home, py)?)?;

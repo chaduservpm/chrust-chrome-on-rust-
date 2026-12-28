@@ -3,16 +3,16 @@ use pyo3::prelude::*;
 pub fn theme(dark: bool) -> String {
     let (bg, fg, field, chrome, hover, accent, line, surface, halo, muted, active) = if dark {
         (
-            "#131623", "#f2f5ff", "#232940", "#151927", "#303959", "#aabaff", "#343c5c", "#1e2439",
-            "#30336a", "#abb5d5", "#323869",
+            "#101322", "#f2f5ff", "#232940", "#141827", "#303959", "#aabaff", "#343c5c", "#1e2439",
+            "#343267", "#abb5d5", "#323869",
         )
     } else {
         (
             "#ffffff", "#1c2341", "#edf1fa", "#f6f8fe", "#e2e8ff", "#4758dc", "#d9e0f3", "#ffffff",
-            "#cfd9ff", "#58658c", "#e4e9ff",
+            "#d9e3ff", "#58658c", "#e4e9ff",
         )
     };
-    let chrome_field = if dark { "#242a3f" } else { "#ffffff" };
+    let chrome_field = if dark { "#20263c" } else { "#ffffff" };
     format!(
         r##"
     QComboBox::drop-down {{border:0;width:36px}}
@@ -23,9 +23,6 @@ pub fn theme(dark: bool) -> String {
         background:{bg}; color:{fg}; font-size:14px; }}
     QWidget#home {{background:qradialgradient(cx:0.5,cy:0.42,radius:0.65,fx:0.5,fy:0.42,stop:0 {halo},stop:0.88 {chrome},stop:1 {chrome})}}
     QLabel, QCheckBox, QGroupBox {{ color:{fg}; font-size:14px; }}
-    QPushButton#quick {{background:{surface}; border:1px solid {line}; padding:10px 16px; border-radius:19px}}
-    QPushButton#quick:hover {{background:{hover};border-color:{accent}}}
-    QPushButton#quick:pressed {{background:{line}}}
     QToolBar QPushButton#vpnChip {{background:{field};font-size:12px;font-weight:600;color:{accent};padding:0 6px;border-radius:16px}}
     QToolBar QPushButton#vpnChip:hover {{background:{hover}}}
     QPushButton#primary:hover {{background:#6774ff}}
@@ -77,7 +74,6 @@ pub fn theme(dark: bool) -> String {
     QPushButton#utility:hover {{background:{hover};border-color:{accent};}}
     QPushButton#utility:disabled {{color:{muted};}}
     QPushButton#primary {{color:white;font-size:14px;font-weight:600;padding:10px 18px;}}
-    QPushButton#quick:hover {{border:1px solid {accent};background:{hover};}}
     QToolBar QPushButton#vpnChip {{border:1px solid {line};padding:0 10px;}}
     QLineEdit#search:hover {{border-color:{accent};}}
     QMenu::item:selected {{border-radius:9px;background:{active};}}
@@ -85,7 +81,26 @@ pub fn theme(dark: bool) -> String {
     QLabel#floatingTab {{background:#555beb;color:white;font-size:13px;padding:0 12px;border-radius:12px;}}
     #strip QTabBar::tab:selected {{border:1px solid {line};background:{chrome_field};}}
     QMenu {{padding:6px;border:1px solid {line};border-radius:12px;}}
-    QMenu::item {{border-radius:7px;}}
+    QMenu::item {{border-radius:9px;padding:9px 18px;}}
+    QMenu::separator {{height:1px;background:{line};margin:5px 10px;}}
+    QToolButton#siteTile, QToolButton#addSite {{background:{surface};color:{fg};font-size:13px;border:1px solid {line};border-radius:19px;padding:5px;}}
+    QToolButton#addSite {{background:transparent;color:{accent};border:1px dashed {accent};}}
+    QToolButton#siteTile:hover,QToolButton#addSite:hover {{background:{hover};border:1px solid {accent};}}
+    QToolButton#siteTile:pressed,QToolButton#addSite:pressed {{background:{active};}}
+    #strip QPushButton#findTab {{background:{field};border:1px solid {line};border-radius:14px;color:{accent};font-size:18px;padding:0 4px;}}
+    #strip QPushButton#findTab:hover {{background:{active};border-color:{accent};}}
+    QDialog#switcher {{background:{chrome};}}
+    #switcher QLineEdit {{background:{surface};border-radius:17px;font-size:16px;padding:12px 17px;border:1px solid {line};}}
+    #switcher QLineEdit:focus {{border:1px solid {accent};}}
+    QListWidget#matches {{outline:0;border:0;background:transparent;font-size:14px;}}
+    QListWidget#matches::item {{background:{surface};color:{fg};padding:12px 16px;margin:3px 0;border-radius:12px;border:1px solid {line};}}
+    QListWidget#matches::item:hover {{background:{hover};}}
+    QListWidget#matches::item:selected {{background:{active};color:{accent};border-color:{accent};}}
+    #strip QTabBar::tab:selected {{color:{fg};background:{chrome_field};border:1px solid {line};border-bottom:2px solid {accent};}}
+    QToolBar QLineEdit:focus {{border:1px solid {accent};background:{surface};}}
+    QLineEdit#search {{background:{surface};padding:15px 26px;border-radius:28px;border:2px solid {line};}}
+    QLineEdit#search:focus {{border:2px solid {accent};}}
+    QLineEdit#search:hover {{border-color:{accent};}}
     "##
     )
 }
