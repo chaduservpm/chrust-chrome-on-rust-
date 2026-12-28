@@ -123,8 +123,8 @@ fn decode(input: &str) -> Result<Vec<Login>, String> {
     for (i, column) in rows[0].iter().enumerate() {
         let key = column.trim().to_ascii_lowercase();
         let key = match key.as_str() {
-            "name" | "url" | "username" | "password" | "note" => key.as_str(),
-            "notes" => "note",
+            "name" | "url" | "username" | "password" | "tags" | "note" => key.as_str(),
+            "comment" | "notes" => "note",
             _ => return Err("1:headers".into()),
         };
         if fields.insert(key.to_owned(), i).is_some() {
@@ -150,6 +150,7 @@ fn decode(input: &str) -> Result<Vec<Login>, String> {
             username: get("username"),
             password: get("password"),
             note: get("note"),
+            tags: get("tags"),
         };
         let identity = item.identity().map_err(|reason| format!("{n}:{reason}"))?;
         if let Some(&j) = unique.get(&identity) {
@@ -164,14 +165,14 @@ fn decode(input: &str) -> Result<Vec<Login>, String> {
     Ok(result)
 }
 pub fn encode(items: &[Login]) -> Result<Vec<u8>, String> {
-    let mut csv = String::from("\u{feff}name,url,username,password,note\r\n");
+    let mut csv = String::from("url,username,password,comment,tags\r\n");
     for item in items {
         for (i, value) in [
-            &item.name,
             &item.url,
             &item.username,
             &item.password,
             &item.note,
+            &item.tags,
         ]
         .into_iter()
         .enumerate()
@@ -200,7 +201,13 @@ mod tests {
         let a = decode(text).unwrap();
         assert_eq!(a[0].password, "p,\"a");
         let bytes = encode(&a).unwrap();
-        assert!(decode(std::str::from_utf8(&bytes[3..]).unwrap()).unwrap() == a);
+        assert!(
+            decode(std::str::from_utf8(&bytes).unwrap()).unwrap()
+                == vec![Login {
+                    name: String::new(),
+                    ..a[0].clone()
+                }]
+        );
         assert!(decode("url;username;password\nhttps://example.org;;test").is_ok());
     }
     #[test]

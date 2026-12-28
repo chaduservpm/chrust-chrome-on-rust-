@@ -1,16 +1,23 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod activation;
+mod connection;
+mod dialogs;
 mod download;
 mod download_guard;
+mod drag;
 mod home;
 mod launchpad;
 mod library;
 mod memory;
+mod motion;
 mod network;
+mod page_events;
+mod palette;
 mod password_csv;
 mod passwords;
 mod preferences;
 mod profile;
+mod quick;
 mod security;
 mod shell;
 mod tabs;
@@ -173,6 +180,51 @@ fn main() -> PyResult<()> {
     std::env::set_current_dir(std::env::current_exe()?.parent().unwrap())?;
     Python::with_gil(|py| {
         let globals = PyDict::new(py);
+        globals.set_item(
+            "page_lifecycle",
+            wrap_pyfunction!(page_events::page_lifecycle, py)?,
+        )?;
+        globals.set_item(
+            "loading_line",
+            wrap_pyfunction!(page_events::loading_line, py)?,
+        )?;
+        globals.set_item("page_event", wrap_pyfunction!(page_events::page_event, py)?)?;
+        globals.set_item("bind_page", wrap_pyfunction!(page_events::bind_page, py)?)?;
+        globals.set_item("select_page", wrap_pyfunction!(workspace::select_page, py)?)?;
+        globals.set_item("sweep_all", wrap_pyfunction!(workspace::sweep_all, py)?)?;
+        globals.set_item("find_action", wrap_pyfunction!(workspace::find_action, py)?)?;
+        globals.set_item(
+            "render_connection",
+            wrap_pyfunction!(connection::render_connection, py)?,
+        )?;
+        globals.set_item("drop_tab", wrap_pyfunction!(drag::drop_tab, py)?)?;
+        globals.set_item("drag_to", wrap_pyfunction!(drag::drag_to, py)?)?;
+        globals.set_item("change_link", wrap_pyfunction!(quick::change_link, py)?)?;
+        globals.set_item("validate_link", wrap_pyfunction!(quick::validate_link, py)?)?;
+        globals.set_item("quick_links", wrap_pyfunction!(quick::quick_links, py)?)?;
+        globals.set_item("draw_switch", wrap_pyfunction!(motion::draw_switch, py)?)?;
+        globals.set_item("slide_switch", wrap_pyfunction!(motion::slide_switch, py)?)?;
+        globals.set_item("focus_glow", wrap_pyfunction!(motion::focus_glow, py)?)?;
+        globals.set_item("fade", wrap_pyfunction!(motion::fade, py)?)?;
+        globals.set_item("edit_login", wrap_pyfunction!(dialogs::edit_login, py)?)?;
+        globals.set_item(
+            "confirm_logins",
+            wrap_pyfunction!(dialogs::confirm_logins, py)?,
+        )?;
+        globals.set_item(
+            "vault_buttons",
+            wrap_pyfunction!(dialogs::vault_buttons, py)?,
+        )?;
+        globals.set_item(
+            "vault_results",
+            wrap_pyfunction!(dialogs::vault_results, py)?,
+        )?;
+        globals.set_item("vault_dialog", wrap_pyfunction!(dialogs::vault_dialog, py)?)?;
+        globals.set_item(
+            "vault_message",
+            wrap_pyfunction!(dialogs::vault_message, py)?,
+        )?;
+        globals.set_item("Palette", py.get_type::<palette::Palette>())?;
         globals.set_item("tab_menu", wrap_pyfunction!(shell::tab_menu, py)?)?;
         globals.set_item("page_control", wrap_pyfunction!(shell::page_control, py)?)?;
         globals.set_item(

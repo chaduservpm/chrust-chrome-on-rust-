@@ -1,4 +1,6 @@
-chrust 0.90.0 • Windows 10/11 x64 • экспериментальная сборка
+chrust 1.0.0 • Windows 10/11 x64 • Release
+Ctrl+Shift+A — поиск вкладок и команд. Ctrl+M — звук. Ctrl+0 — сброс масштаба.
+CSV — url,username,password,comment,tags (UTF-8).
 Ctrl+Shift+L — заполнение по выбору на HTTPS. Экспорт CSV сохраняет пароли без шифрования.
 Ctrl+F — найти на странице. Ctrl+Shift+M — выгрузить подходящие фоновые вкладки.
 Включены CPython 3.12.10, PySide6 и Qt WebEngine 6.8.3 (Chromium).

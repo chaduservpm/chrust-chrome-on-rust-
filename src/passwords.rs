@@ -16,6 +16,8 @@ pub struct Login {
     pub username: String,
     pub password: String,
     pub note: String,
+    #[serde(default)]
+    pub tags: String,
 }
 type Identity = (String, String);
 
@@ -50,6 +52,7 @@ impl Login {
             &self.username,
             &self.password,
             &self.note,
+            &self.tags,
         ] {
             if value.len() > 65536 {
                 return Err("length");
@@ -188,7 +191,7 @@ impl PasswordBook {
                     i,
                     origin(&r.url).map_err(error)?,
                     r.username.clone(),
-                    r.name.clone(),
+                    format!("{} {}", r.name, r.tags),
                 ))
             })
             .collect()
@@ -212,6 +215,7 @@ impl PasswordBook {
             username,
             password,
             note: String::new(),
+            tags: String::new(),
         };
         let id = item.identity().map_err(error)?;
         if let Some(old) = self
@@ -221,6 +225,7 @@ impl PasswordBook {
         {
             item.name = old.name.clone();
             item.note = old.note.clone();
+            item.tags = old.tags.clone();
             item.url = old.url.clone();
         }
         self.stage(vec![item])

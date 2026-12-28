@@ -133,3 +133,102 @@ pub fn refresh_navigation(owner: &Bound<'_, PyAny>) -> PyResult<()> {
     }
     crate::theme::refresh_star(owner)
 }
+
+#[pyfunction]
+pub fn find_action(window: &Bound<'_, PyAny>, command: &str, en: bool) -> PyResult<()> {
+    let target = window.getattr("find_target")?;
+    let current = window.getattr("tabs")?.call_method0("currentWidget")?;
+    if command == "close" {
+        window.setattr("find_target", window.py().None())?;
+        if window.hasattr("find_bar")? {
+            window.getattr("find_bar")?.call_method0("hide")?;
+            window.getattr("find_count")?.call_method0("clear")?;
+        }
+        if !target.is_none()
+            && window
+                .py()
+                .import("shiboken6")?
+                .call_method1("isValid", (&target,))?
+                .is_truthy()?
+            && !target.getattr("view")?.is_none()
+        {
+            target
+                .call_method0("page")?
+                .call_method1("findText", ("",))?;
+            if target.is(&current) {
+                target.getattr("view")?.call_method0("setFocus")?;
+            }
+        }
+        return Ok(());
+    }
+    if command == "change" && target.is_none() {
+        return Ok(());
+    }
+    if command == "begin" || target.is_none() {
+        show_find(window, en)?;
+        if current.is_none() || current.getattr("view")?.is_none() {
+            return Ok(());
+        }
+        window.setattr("find_target", &current)?;
+    } else if !target.is(&current) {
+        return Ok(());
+    }
+    let text = window.getattr("find_input")?.call_method0("text")?;
+    if !text.is_truthy()? && command == "begin" {
+        return Ok(());
+    }
+    let page = current.call_method0("page")?;
+    if command == "back" {
+        let flag = window
+            .py()
+            .import("PySide6.QtWebEngineCore")?
+            .getattr("QWebEnginePage")?
+            .getattr("FindFlag")?
+            .getattr("FindBackward")?;
+        page.call_method1("findText", (text, flag))?;
+    } else {
+        page.call_method1("findText", (text,))?;
+    }
+    Ok(())
+}
+
+#[pyfunction]
+pub fn sweep_all(window: &Bound<'_, PyAny>, windows: &Bound<'_, PyAny>, en: bool) -> PyResult<()> {
+    let mut requests = 0;
+    for owner in windows.try_iter()? {
+        requests += crate::memory::reclaim(&owner?, true)?;
+    }
+    let message = match (requests, en) {
+        (0, true) => "No idle tabs available".to_owned(),
+        (0, false) => "Нет доступных фоновых вкладок".to_owned(),
+        (n, true) => format!("Checking {n} background tabs"),
+        (n, false) => format!("Проверяю фоновые вкладки для выгрузки · {n}"),
+    };
+    window
+        .call_method0("statusBar")?
+        .call_method1("showMessage", (message, 3200))?;
+    Ok(())
+}
+
+#[pyfunction]
+pub fn select_page(window: &Bound<'_, PyAny>, selected: i32) -> PyResult<()> {
+    let tabs = window.getattr("tabs")?;
+    let target = window.getattr("find_target")?;
+    if !target.is_none() && !target.is(&tabs.call_method0("currentWidget")?) {
+        window.call_method0("end_find")?;
+    }
+    window
+        .getattr("address")?
+        .call_method1("setModified", (false,))?;
+    let count = tabs.call_method0("count")?.extract::<i32>()?;
+    let timer = window.getattr("sweep")?;
+    let wanted = count > 1 && window.getattr("network")?.getattr("delay")?.is_truthy()?;
+    if wanted != timer.call_method0("isActive")?.is_truthy()? {
+        timer.call_method0(if wanted { "start" } else { "stop" })?;
+    }
+    for index in 0..count {
+        tabs.call_method1("widget", (index,))?
+            .call_method1("selected", (index == selected,))?;
+    }
+    Ok(())
+}

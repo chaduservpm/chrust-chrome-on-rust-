@@ -93,31 +93,8 @@ def vpn_tab(net,lang):
     timer=QTimer(tab)
     latency.hide()
     def render():
-        ready=bool(rows)
-        busy=bool(loading or checking)
-        for k in ("key","file"):
-            ui[k].setVisible(not proc and not loading)
-        paste.setVisible(bool(pair and mode=="K4"))
-        activate.setVisible(bool(pair))
-        activate.setText(tr("Открыть файл .chrustvpn","Open .chrustvpn file") if mode=="F4" else tr("Активировать ключ","Activate key"))
-        choices.setVisible(ready)
-        choices.setEnabled(not proc and not loading)
-        ui["refresh"].setVisible(bool(subscription))
-        ui["refresh"].setEnabled(not busy and not pair)
-        ui["ping"].setVisible(ready)
-        ui["ping"].setEnabled(not busy and not pinging and not pair)
-        toggle.setVisible(ready)
-        toggle.setEnabled(not loading and not pair)
-        toggle.setText(tr("Отмена","Cancel") if checking else tr("Отключить VPN","Disconnect VPN") if proc else tr("Подключить VPN","Connect VPN"))
-        orb.setEnabled(ready and toggle.isEnabled())
-        orb.setAccessibleName(toggle.text())
-        color="#19cdad" if net.vpn_running else "#ffa644" if busy else "#777aff" if ready else "#677194"
-        if orb.property("tone")!=color:
-            orb.setProperty("tone",color)
-            orb.setStyleSheet("QPushButton{font-size:46px;color:white;border:2px solid "+color+";border-radius:56px;background:qradialgradient(cx:.5,cy:.5,radius:.58,fx:.5,fy:.5,stop:0 #202541,stop:.68 #292e53,stop:1 "+color+");} QPushButton:hover{border:3px solid white;}")
-        interval=180 if busy or pinging else 1000 if pair or expires or proc else 0
-        if not interval:timer.stop()
-        elif not timer.isActive() or timer.interval()!=interval:timer.start(interval)
+        flags=tuple(map(bool,(rows,loading,checking,pinging,pair,proc,subscription,expires,net.vpn_running)))
+        render_connection(ui,timer,flags,mode=="F4",bool(lang))
     def cancel_pair():
         nonlocal pair
         if pair:pair.close()

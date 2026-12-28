@@ -172,7 +172,7 @@ pub struct TabIndex(Vec<Entry>);
 #[pymethods]
 impl TabIndex {
     #[new]
-    fn new(windows: &Bound<'_, PyAny>, en: bool) -> PyResult<Self> {
+    pub fn new(windows: &Bound<'_, PyAny>, en: bool) -> PyResult<Self> {
         let mut entries = Vec::new();
         for window in 0..windows.len()? {
             let owner = windows.get_item(window)?;
@@ -211,7 +211,7 @@ impl TabIndex {
         }
         Ok(Self(entries))
     }
-    fn matches(&self, query: &str) -> Vec<(usize, usize, String)> {
+    pub fn matches(&self, query: &str) -> Vec<(usize, usize, String)> {
         let input = query.to_lowercase();
         let words = input.split_whitespace().collect::<Vec<_>>();
         let mut found = self

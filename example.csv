@@ -1,0 +1,3 @@
+url,username,password,comment,tags
+https://example.org/login,demo,fictional-only,"Демо, не использовать","дом,почта"
+https://example.com/,alice@example.com,"test,only",,

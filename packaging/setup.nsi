@@ -1,12 +1,12 @@
 Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
-Name "chrust 0.90.0"
-OutFile "/workspace/chrust-0.90.0-Setup-x64.exe"
+Name "chrust 1.0.0"
+OutFile "/workspace/chrust-1.0.0-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\chrust"
 RequestExecutionLevel user
 SetCompressor zlib
-BrandingText "chrust   /   0.90.0"
+BrandingText "chrust   /   1.0.0"
 ManifestDPIAware true
 !define MUI_ICON "../assets/chrust.ico"
 !define MUI_UNICON "../assets/chrust.ico"
@@ -67,7 +67,7 @@ WriteRegStr HKCU "Software\chrust" "InstallerLanguage" "$LANGUAGE"
 CreateShortCut "$DESKTOP\chrust.lnk" "$INSTDIR\chrust.exe"
 CreateShortCut "$SMPROGRAMS\chrust.lnk" "$INSTDIR\chrust.exe"
 WriteRegStr HKCU "${REG}" "DisplayName" "chrust"
-WriteRegStr HKCU "${REG}" "DisplayVersion" "0.90.0"
+WriteRegStr HKCU "${REG}" "DisplayVersion" "1.0.0"
 WriteRegStr HKCU "${REG}" "DisplayIcon" "$INSTDIR\chrust.exe"
 WriteRegStr HKCU "${REG}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd

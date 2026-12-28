@@ -38,7 +38,7 @@ pub fn theme(dark: bool) -> String {
     QToolBar QLineEdit {{background:{chrome_field};margin:0 5px;border:1px solid {line};border-radius:18px;padding:8px 16px}}
     QToolBar QLineEdit:focus {{border-color:{accent}}}
     #strip QTabBar::tab {{padding:8px 15px; min-width:140px; margin-right:4px;border-radius:12px; font-size:13px}}
-    #strip QTabBar::tab:selected {{background:{chrome_field};border:1px solid {line}}}
+    #strip QTabBar::tab:selected {{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {active},stop:1 {chrome_field});border:1px solid {line};border-bottom:2px solid {accent};}}
 
     QToolBar {{background:{chrome};border:0;spacing:2px;padding:7px 12px}}
     #strip, #strip QTabBar {{background:{chrome};}}
@@ -95,7 +95,18 @@ pub fn theme(dark: bool) -> String {
     QToolButton#siteTile:pressed,QToolButton#addSite:pressed {{background:{active};}}
     #strip QPushButton#findTab {{background:{field};border:1px solid {line};border-radius:14px;color:{accent};font-size:18px;padding:0 4px;}}
     #strip QPushButton#findTab:hover {{background:{active};border-color:{accent};}}
-    QDialog#switcher {{background:{chrome};}}
+    QDialog#switcher, QDialog#vault {{background:{chrome};}}
+    QProgressBar#loadTrack {{background:transparent;border:0;}}
+    QProgressBar#loadTrack::chunk {{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #7961fd,stop:0.65 #5086ff,stop:1 #31d9d3);border-radius:1px;}}
+    QLabel#counter {{background:{active};color:{accent};border-radius:12px;padding:5px 12px;font-size:13px;font-weight:600;}}
+    QDialog#vault QLineEdit#filter {{background:{surface};padding:12px 18px;font-size:16px;border:1px solid {line};border-radius:17px;}}
+    QDialog#vault QLineEdit#filter:focus {{border:1px solid {accent};}}
+    QPushButton#danger:enabled:hover {{background:#9e3046;color:white;}}
+    QPushButton:focus, QToolButton:focus {{border:1px solid {accent};}}
+    QMenu {{background:{surface};border:1px solid {line};padding:6px;}}
+    QMenu::item {{border-radius:8px;padding:9px 24px;}}
+    QMenu::separator {{height:1px;background:{line};margin:5px 8px;}}
+    QToolTip {{background:{surface};color:{fg};border:1px solid {line};padding:6px;}}
     #switcher QLineEdit {{background:{surface};border-radius:17px;font-size:16px;padding:12px 17px;border:1px solid {line};}}
     #switcher QLineEdit:focus {{border:1px solid {accent};}}
     QListWidget#matches {{outline:0;border:0;background:transparent;font-size:14px;}}

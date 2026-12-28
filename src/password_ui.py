@@ -1,5 +1,5 @@
 # Loaded on demand, only for the regular Windows profile.
-from PySide6.QtWidgets import QDialogButtonBox, QListWidgetItem, QInputDialog
+from PySide6.QtWidgets import QInputDialog
 
 def password_manager(browser,fill=False):
     def tr(ru,en):return en if LANG else ru
@@ -14,29 +14,7 @@ def password_manager(browser,fill=False):
     if fill and not origin.startswith("https://"):
         return notice(tr("Открой страницу входа по HTTPS.","Open an HTTPS sign-in page."))
     def failure(exc):
-        errors={
-            "extension":("Выбери файл .csv.","Select a .csv file."),
-            "read":("Не удалось прочитать файл.","Unable to read file."),
-            "limit":("Максимум 8 МиБ и 10 000 записей.","Limit of 8 MiB and 10,000 entries."),
-            "length":("Поле слишком длинное.","Field too long."),
-            "utf8":("Сохрани CSV в UTF-8.","Save the CSV as UTF-8."),
-            "columns":("Неверное количество столбцов.","Incorrect column count."),
-            "headers":("Нужны url, username, password. Дополнительно name и note. Проверь заголовки.","Required headers: url, username, password. Optional: name and note."),
-            "quotes":("Ошибка кавычек в CSV.","Malformed CSV quoting."),
-            "control":("Недопустимый управляющий символ.","Invalid control character."),
-            "duplicate":("В файле разные записи для одного логина и сайта.","Conflicting rows for one site and username."),
-            "empty":("Нет записей.","No entries."),
-            "password":("Пароль не может быть пустым.","The password is empty."),
-            "url":("Укажи полный HTTP или HTTPS адрес без логина и пароля.","Enter a full HTTP or HTTPS address without credentials."),
-            "newfile":("Выбери новое имя файла в доступной папке. Перезапись отключена.","Choose a new file in a writable folder. Existing files are protected."),
-            "changed":("Хранилище изменилось. Открой менеджер заново.","Vault changed. Reopen the manager."),
-            "vault":("Windows не удалось открыть хранилище. Проверь учётную запись Windows.","Cannot open vault. Check the Windows account."),
-            "site":("Адрес страницы изменился.","Page address changed."),
-            "field":("Пароль не подходит для однострочного поля.","The password contains a line break.")
-        }
-        number,_,kind=str(exc).partition(":")
-        prefix=(tr("Запись ","Record ")+number+" · ") if number.isdecimal() and number!="0" else ""
-        notice(prefix+tr(*errors.get(kind,("Операция не выполнена. Проверь доступ к файлу.","Operation failed. Check file access."))))
+        notice(vault_message(str(exc),bool(LANG)))
     try:book=PasswordBook(PROFILE_FOLDER)
     except Exception as exc:return failure(exc)
     if fill:
@@ -53,80 +31,20 @@ def password_manager(browser,fill=False):
             page.page().runJavaScript(script,1,done)
         except Exception as exc:failure(exc)
         return
-    dialog=QDialog(browser)
-    dialog.setWindowTitle(title)
-    dialog.resize(640,490)
+    dialog,search,listing,tools,count=vault_dialog(browser,bool(LANG))
     caption(dialog,browser.network.dark)
-    layout=QVBoxLayout(dialog)
-    layout.setContentsMargins(22,20,22,20)
-    layout.setSpacing(12)
-    header=QLabel(title)
-    header.setObjectName("vpnState")
-    layout.addWidget(header)
-    help_text=QLabel(tr("Windows DPAPI   ·   Ctrl+Shift+L — заполнить на текущем сайте","Windows DPAPI   ·   Ctrl+Shift+L to fill on the current site"))
-    help_text.setObjectName("hint")
-    help_text.setWordWrap(True)
-    layout.addWidget(help_text)
-    search=QLineEdit()
-    search.setPlaceholderText(tr("Поиск по сайту или логину","Search by site or username"))
-    search.setClearButtonEnabled(True)
-    layout.addWidget(search)
-    listing=QListWidget()
-    listing.setObjectName("matches")
-    layout.addWidget(listing,1)
-    tools=QHBoxLayout()
-    layout.addLayout(tools)
     def refresh(*_):
-        listing.clear()
-        q=search.text().casefold()
-        for idx,host,user,name in book.entries():
-            label=host+"   ·   "+(user or tr("Без логина","No username"))
-            if q not in (label+" "+name).casefold():continue
-            item=QListWidgetItem(label)
-            item.setData(Qt.UserRole,idx)
-            listing.addItem(item)
-        remove.setEnabled(False)
-        export.setEnabled(bool(book.entries()))
+        vault_results(book,listing,search,count,remove,export,bool(LANG))
     def confirm(counts):
-        added,changed,same=counts
-        if not added and not changed:
-            book.cancel()
-            return notice(tr("Такие записи уже сохранены.","Already saved."))
-        prompt=QMessageBox(dialog)
-        prompt.setWindowTitle(title)
-        prompt.setText(tr(f"Новых записей — {added}. Отличаются — {changed}. Совпадают — {same}.",f"New: {added}. Changed: {changed}. Identical: {same}."))
-        save=prompt.addButton(tr("Только новые","New only") if changed else tr("Сохранить","Save"),QMessageBox.AcceptRole) if added else None
-        replace=prompt.addButton(tr("С заменой","Include replacements"),QMessageBox.DestructiveRole) if changed else None
-        cancel=prompt.addButton(QMessageBox.Cancel)
-        prompt.setDefaultButton(cancel)
-        prompt.exec()
-        picked=prompt.clickedButton()
-        if not picked or picked==cancel:return book.cancel()
-        book.commit(picked==replace)
+        choice=confirm_logins(dialog,counts,bool(LANG))
+        if not choice:return book.cancel()
+        book.commit(choice==2)
         refresh()
     def add():
-        edit=QDialog(dialog)
-        edit.setWindowTitle(tr("Добавить или обновить","Add or update"))
-        edit.setMinimumWidth(420)
-        form=QFormLayout(edit)
-        url=QLineEdit(origin if origin.startswith(("http://","https://")) else "https://")
-        user=QLineEdit()
-        password=QLineEdit()
-        password.setEchoMode(QLineEdit.Password)
-        password.setMaxLength(32767)
-        form.addRow(tr("Сайт","Website"),url)
-        form.addRow(tr("Логин","Username"),user)
-        form.addRow(tr("Пароль","Password"),password)
-        actions=QDialogButtonBox(QDialogButtonBox.Save|QDialogButtonBox.Cancel)
-        actions.accepted.connect(edit.accept)
-        actions.rejected.connect(edit.reject)
-        form.addRow(actions)
         try:
-            if edit.exec():confirm(book.stage_login(url.text().strip(),user.text(),password.text()))
+            values=edit_login(dialog,origin,bool(LANG))
+            if values:confirm(book.stage_login(*values))
         except Exception as exc:failure(exc)
-        finally:
-            password.clear()
-            edit.deleteLater()
     def import_csv():
         path=QFileDialog.getOpenFileName(dialog,tr("Импорт","Import"),"","CSV (*.csv *.CSV)")[0]
         if not path:return
@@ -146,19 +64,11 @@ def password_manager(browser,fill=False):
         if QMessageBox.question(dialog,title,tr("Удалить выбранную запись?","Delete selected login?"),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
         try:book.remove(item.data(Qt.UserRole));refresh()
         except Exception as exc:failure(exc)
-    def button(ru,en,callback):
-        b=QPushButton(tr(ru,en))
-        b.setAutoDefault(False)
-        b.clicked.connect(callback)
-        tools.addWidget(b)
-        return b
-    button("Добавить","Add",add).setObjectName("primary")
-    button("Импорт CSV","Import CSV",import_csv)
-    export=button("Экспорт CSV","Export CSV",export_csv)
-    remove=button("Удалить","Delete",delete)
+    export,remove=vault_buttons(tools,add,import_csv,export_csv,delete,bool(LANG))
     listing.currentRowChanged.connect(lambda i:remove.setEnabled(i>=0))
     search.textChanged.connect(refresh)
     refresh()
+    reveal(listing)
     dialog.exec()
     book=None
     dialog.deleteLater()

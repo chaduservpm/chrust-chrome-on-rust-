@@ -31,9 +31,6 @@ class Switch(QCheckBox):
         self.setCursor(Qt.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Fixed)
         self.position = 0.0
-        self.slide = QVariantAnimation(self)
-        self.slide.setDuration(180)
-        self.slide.valueChanged.connect(self.move_thumb)
         self.toggled.connect(self.animate)
 
     def sizeHint(self):
@@ -43,32 +40,13 @@ class Switch(QCheckBox):
         return self.rect().contains(pos)
 
     def animate(self, on):
-        self.slide.stop()
-        self.slide.setStartValue(self.position)
-        self.slide.setEndValue(float(on))
-        self.slide.start()
-
+        slide_switch(self,on)
     def move_thumb(self, value):
         self.position = value
         self.update()
 
     def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        y = (self.height()-24)/2
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#535dea" if self.isChecked() else "#8994aa"))
-        p.drawRoundedRect(QRectF(self.width()-50, y, 44, 24), 12, 12)
-        p.setBrush(Qt.white)
-        p.drawEllipse(QRectF(self.width()-47 + 20*self.position, y+3, 18, 18))
-        if self.hasFocus():
-            p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(QColor("#8198ff"), 1.5))
-            p.drawRoundedRect(QRectF(self.width()-52, y-2, 48, 28), 14, 14)
-        p.setPen(self.palette().windowText().color())
-        p.drawText(self.rect().adjusted(2,0,-58,0), Qt.AlignVCenter | Qt.AlignLeft, self.text())
-        p.end()
-
+        draw_switch(self)
 
 def caption(widget, dark):
     if os.name != "nt":
@@ -86,45 +64,29 @@ def caption(widget, dark):
     apply(36, 0xFFF3F0 if dark else 0x412520)
 
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation
-from PySide6.QtWidgets import QGraphicsOpacityEffect, QGraphicsDropShadowEffect
-
 def reveal(panel):
-    if not panel or panel.graphicsEffect() or os.getenv("CHRUST_REDUCED_MOTION"):
-        return
-    opacity=QGraphicsOpacityEffect(panel)
-    panel.setGraphicsEffect(opacity)
-    motion=QPropertyAnimation(opacity,b"opacity",opacity)
-    motion.setDuration(190)
-    motion.setStartValue(0.20)
-    motion.setEndValue(1.0)
-    motion.setEasingCurve(QEasingCurve.OutCubic)
-    motion.finished.connect(lambda: panel.setGraphicsEffect(None))
-    motion.start()
+    if panel:fade(panel,lambda:panel.setGraphicsEffect(None))
 
 class SearchBar(QLineEdit):
-    def __init__(self):
-        super().__init__()
-        glow=QGraphicsDropShadowEffect(self)
-        glow.setColor(QColor(108,109,255,140))
-        glow.setOffset(0,2)
-        glow.setBlurRadius(0)
-        self.setGraphicsEffect(glow)
-        self.pulse=QPropertyAnimation(glow,b"blurRadius",self)
-        self.pulse.setDuration(245)
-        self.pulse.setEasingCurve(QEasingCurve.OutCubic)
     def focusInEvent(self,event):
         super().focusInEvent(event)
-        self.animateGlow(36.)
+        focus_glow(self,True)
     def focusOutEvent(self,event):
         super().focusOutEvent(event)
-        self.animateGlow(0.)
-    def animateGlow(self,end):
-        if os.getenv("CHRUST_REDUCED_MOTION"):return
-        self.pulse.stop()
-        self.pulse.setStartValue(self.graphicsEffect().blurRadius())
-        self.pulse.setEndValue(end)
-        self.pulse.start()
+        focus_glow(self,False)
+
+class LinkEditor(QDialog):
+    def validate(self,*_):validate_link(self,bool(LANG))
+
+class Finder(QDialog):
+    def filter_rows(self,text):
+        self.catalog.filter(self,text)
+    def choose(self,*_):
+        if self.results.currentRow()>=0:self.accept()
+    def step(self,d):
+        if self.results.count():self.results.setCurrentRow((self.results.currentRow()+d)%self.results.count())
+    def previous_row(self):self.step(-1)
+    def next_row(self):self.step(1)
 
 from PySide6.QtWidgets import QListWidget,QStackedWidget
 
@@ -155,9 +117,7 @@ class Network(QDialog):
         self.resize(820,636)
         self.sections=None
         read_settings(self,bool(LANG),QStandardPaths.writableLocation(QStandardPaths.DownloadLocation))
-        self.quick=json.loads(self.pref("quick09","null"))
-        if self.quick is None:
-            self.quick=[["Gmail","https://mail.google.com/"],["YouTube","https://www.youtube.com/"],["Maps" if LANG else "Карты","https://maps.google.com/"],["Drive" if LANG else "Диск","https://drive.google.com/"]]
+        self.quick=quick_links(self.pref("quick09","null"),bool(LANG))
         if self.store:
             for k in ("enabled","auto","exclusive","server"):self.store.remove(k)
     make_switch=staticmethod(Switch)
@@ -253,39 +213,7 @@ class Strip(QTabBar):
         if not self.press or not event.buttons() & Qt.LeftButton:
             self.end()
             return super().mouseMoveEvent(event)
-        idx,origin=self.press
-        point=event.position().toPoint()
-        if idx>=self.count():return self.end()
-        if not self.ghost:
-            if (point-origin).manhattanLength()<QApplication.startDragDistance():return
-            rect=self.tabRect(idx)
-            self.motion=Drag(idx,origin.x()-rect.x(),rect.width())
-            self.ghost=QLabel(self.owner)
-            self.ghost.setTextFormat(Qt.PlainText)
-            self.ghost.setObjectName("floatingTab")
-            self.ghost.setFixedSize(rect.size())
-            self.ghost.setText(self.fontMetrics().elidedText(self.tabText(idx).replace("&&","&"),Qt.ElideRight,rect.width()-34))
-            self.ghost.setAttribute(Qt.WA_TransparentForMouseEvents)
-            self.ghost.show()
-            self.ghost.raise_()
-            self.marker=QWidget(self.owner)
-            self.marker.setAttribute(Qt.WA_TransparentForMouseEvents)
-            self.marker.setStyleSheet("background:#8c91ff;border-radius:2px")
-            self.marker.resize(4,30)
-        cursor=self.mapTo(self.owner,point)
-        self.ghost.move(self.motion.position(cursor.x(),self.owner.width()),self.mapTo(self.owner,QPoint(0,0)).y())
-        rects=[self.tabRect(i) for i in range(self.count())]
-        self.dest=self.motion.target(point.x(),[(r.x(),r.width()) for r in rects])
-        r=rects[self.dest]
-        self.marker.move(self.mapTo(self.owner,QPoint(r.left() if self.dest<idx else r.right()-3,5)))
-        self.marker.setVisible(self.dest!=idx)
-        self.marker.raise_()
-        if self.outside(point):
-            self.marker.hide()
-            self.ghost.move(self.ghost.x(),max(0,min(self.owner.height()-self.ghost.height(),cursor.y()-18)))
-            self.ghost.setText("↗  "+("New window" if LANG else "Новое окно"))
-        else:
-            self.ghost.setText(self.fontMetrics().elidedText(self.tabText(idx).replace("&&","&"),Qt.ElideRight,self.ghost.width()-34))
+        drag_to(self,event.position().toPoint(),bool(LANG))
     def outside(self,point):
         cursor=self.mapTo(self.owner,point)
         return outside_strip(cursor.x(),point.y(),self.owner.width(),self.height(),self.count())
@@ -293,20 +221,7 @@ class Strip(QTabBar):
         move=(self.press[0],self.dest) if self.ghost and self.press else None
         self.end()
         super().mouseReleaseEvent(event)
-        if move:
-            pos=event.globalPosition().toPoint()
-            for w in list(windows):
-                if w!=self.owner and w.isVisible() and w.strip.rect().contains(w.strip.mapFromGlobal(pos)):
-                    if transfer_tab(self.owner,w,move[0]):
-                        w.raise_()
-                        w.activateWindow()
-                        return
-            if self.outside(event.position().toPoint()):
-                self.owner.detach(move[0],pos)
-                return
-        if move and max(move)<self.count() and move[0]!=move[1]:
-            self.moveTab(*move)
-            self.setCurrentIndex(move[1])
+        if move:drop_tab(self,event,list(windows),move)
     def end(self):
         if self.ghost:
             for widget in (self.ghost,self.marker):
@@ -369,6 +284,7 @@ class Tab(QWidget):
         self.page().loadingChanged.connect(self.loading_status)
         self.page().permissionRequested.connect(self.permission_requested)
         self.view.loadStarted.connect(self.navigated)
+        self.view.loadProgress.connect(self.progress)
         self.page().findTextFinished.connect(self.search_result)
         for name in ("loadFinished","urlChanged","titleChanged","iconChanged"):
             getattr(self.view,name).connect(getattr(self,name).emit)
@@ -386,12 +302,12 @@ class Tab(QWidget):
         if w.tabs.currentWidget()==self and getattr(w,"find_target",None)==self:
             w.find_count.setText(f"{result.activeMatch()} / {result.numberOfMatches()}" if w.find_input.text() else "")
 
-    def lifecycle(self,state):
-        i=self.browser.tabs.indexOf(self)
-        if i>=0:
-            asleep=state==QWebEnginePage.LifecycleState.Discarded
-            self.browser.strip.setTabTextColor(i,QColor("#8691ac") if asleep else QColor())
-            self.browser.strip.setTabToolTip(i,("Sleeping" if LANG else "Выгружена из памяти") if asleep else self.title())
+    def update_title(self,text):page_event(self,"title",text)
+    def update_icon(self,value):page_event(self,"icon",value)
+    def update_address(self,url):page_event(self,"url",url)
+    def finish_navigation(self,ok):page_event(self,"finished",ok)
+    def progress(self,n):loading_line(self,n)
+    def lifecycle(self,state):page_lifecycle(self,state,bool(LANG))
     def selected(self,yes):
         self.residency.visible(yes)
         if not yes:
@@ -438,56 +354,14 @@ class Tab(QWidget):
         button.customContextMenuRequested.connect(lambda pos:self.change(self.browser,index,button.mapToGlobal(pos)))
 
     def change(self,browser,index=None,pos=None):
-        net=browser.network
-        remove=False
-        if index is not None:
-            menu=QMenu(self)
-            edit=menu.addAction("Edit" if LANG else "Изменить")
-            delete=menu.addAction("Remove" if LANG else "Удалить")
-            choice=menu.exec(pos)
-            if choice is None:return
-            remove=choice==delete
-        if remove:
-            net.quick.pop(index)
-        else:
-            d=QDialog(self)
-            d.setMinimumWidth(390)
-            d.setWindowTitle("Shortcut" if LANG else "Ярлык сайта")
-            f=QFormLayout(d)
-            f.setContentsMargins(22,22,22,22)
-            f.setSpacing(14)
-            name,domain=QLineEdit(),QLineEdit()
-            name.setMaxLength(32)
-            domain.setPlaceholderText("example.org")
-            if index is not None:
-                name.setText(net.quick[index][0])
-                domain.setText(net.quick[index][1])
-            f.addRow("Name" if LANG else "Название",name)
-            f.addRow("Domain or URL" if LANG else "Домен или URL",domain)
-            save=QPushButton("Save" if LANG else "Сохранить")
-            save.setObjectName("primary")
-            f.addRow(save)
-            def validate():
-                save.setEnabled(bool(name.text().strip() and site(domain.text())))
-            name.textChanged.connect(validate)
-            domain.textChanged.connect(validate)
-            validate()
-            save.clicked.connect(d.accept)
-            if not d.exec():return
-            item=[name.text().strip(),site(domain.text())]
-            if index is None:net.quick.append(item)
-            else:net.quick[index]=item
-        if net.store:
-            net.store.setValue("quick09",json.dumps(net.quick))
-            net.store.sync()
-        for w in windows:
-            for i in range(w.tabs.count()):w.tabs.widget(i).shortcuts(w)
+        change_link(self,windows,LinkEditor,bool(LANG),index,pos)
 
     def configure(self, browser):
         style_home(self,bool(LANG))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        if getattr(self,"loading_line",None):self.loading_line.resize(self.width(),3)
         if getattr(self,"failure",None):
             self.failure.setGeometry(self.rect())
             self.failure.raise_()
@@ -504,6 +378,7 @@ class Downloads(QDockWidget):
     def toggle(self):
         ensure_downloads(self,bool(LANG))
         self.setVisible(not self.isVisible())
+        if self.isVisible():reveal(self.widget())
 
     def choose(self,suggested):
         return select_download(self,suggested,bool(LANG))
@@ -551,7 +426,7 @@ class Browser(QMainWindow):
         self.vpn_button=QPushButton("VPN")
         self.vpn_button.setObjectName("vpnChip")
         self.vpn_button.setMinimumWidth(56)
-        self.vpn_button.clicked.connect(lambda:self.network.edit(True))
+        self.vpn_button.clicked.connect(self.open_vpn)
         self.vpn_button.setStyleSheet("color:#13b982; font-weight:700" if self.network.active else "")
         if root:self.setAttribute(Qt.WA_DeleteOnClose)
         windows.append(self)
@@ -612,46 +487,13 @@ class Browser(QMainWindow):
     def callback(self,command):
         return lambda checked=False:action(self,command,-1)
 
-    def begin_find(self):
-        show_find(self,bool(LANG))
-        page=self.tabs.currentWidget()
-        if page and page.view:
-            self.find_target=page
-            if self.find_input.text():self.search_changed()
-
-    def end_find(self):
-        previous=self.find_target
-        self.find_target=None
-        if hasattr(self,"find_bar"):
-            self.find_bar.hide()
-            self.find_count.clear()
-        if previous is not None and isValid(previous) and previous.view:
-            previous.page().findText("")
-            if previous==self.tabs.currentWidget():previous.view.setFocus()
-
-    def search_changed(self,*_):
-        if self.find_target:self.find_target.page().findText(self.find_input.text())
-
-    def find_next(self):
-        if not self.find_target:return self.begin_find()
-        self.search_changed()
-
-    def find_previous(self):
-        if not self.find_target:return self.begin_find()
-        self.find_target.page().findText(self.find_input.text(),QWebEnginePage.FindFlag.FindBackward)
-
-    def free_memory(self):
-        requests=sum(reclaim(w,True) for w in list(windows))
-        message=(f"Checking {requests} background tabs" if LANG else f"Проверяю фоновые вкладки для выгрузки · {requests}") if requests else ("No idle tabs available" if LANG else "Нет доступных фоновых вкладок")
-        self.statusBar().showMessage(message,3200)
-
-    def selection(self,idx):
-        if self.find_target and self.find_target!=self.tabs.currentWidget():self.end_find()
-        self.address.setModified(False)
-        if self.tabs.count()>1 and self.network.delay:
-            if not self.sweep.isActive():self.sweep.start()
-        else:self.sweep.stop()
-        for i in range(self.tabs.count()):self.tabs.widget(i).selected(i==idx)
+    def begin_find(self):find_action(self,"begin",bool(LANG))
+    def end_find(self):find_action(self,"close",bool(LANG))
+    def search_changed(self,*_):find_action(self,"change",bool(LANG))
+    def find_next(self):find_action(self,"next",bool(LANG))
+    def find_previous(self):find_action(self,"back",bool(LANG))
+    def free_memory(self):sweep_all(self,list(windows),bool(LANG))
+    def selection(self,idx):select_page(self,idx)
     def conserve(self):
         if self.network.delay:reclaim(self,False)
 
@@ -694,60 +536,19 @@ class Browser(QMainWindow):
     def populate(self):
         populate_library(self,bool(LANG))
 
+    def open_vpn(self):
+        self.network.edit(True)
     def find_tab(self):
         owners=[self]+[w for w in windows if w!=self]
-        catalog=TabIndex(owners,bool(LANG))
-        dialog=QDialog(self)
-        dialog.setObjectName("switcher")
-        dialog.setWindowTitle("Search tabs" if LANG else "Поиск по вкладкам")
-        dialog.resize(560,410)
-        layout=QVBoxLayout(dialog)
-        layout.setContentsMargins(18,18,18,18)
-        field=QLineEdit()
-        field.setMaxLength(200)
-        field.setClearButtonEnabled(True)
-        field.setPlaceholderText("Title or address" if LANG else "Название или адрес сайта")
-        results=QListWidget()
-        results.setObjectName("matches")
-        results.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        results.setTextElideMode(Qt.ElideRight)
-        hint=QLabel()
-        hint.setObjectName("hint")
-        layout.addWidget(field)
-        layout.addWidget(results,1)
-        layout.addWidget(hint)
-        rows=[]
-        def update(text):
-            rows[:]=catalog.matches(text)
-            results.clear()
-            results.addItems([row[2] for row in rows])
-            if rows:results.setCurrentRow(0)
-            hint.setText((("Found" if LANG else "Найдено")+"  "+str(len(rows))+"     ↑ ↓    Enter") if rows else ("No matching tabs" if LANG else "Вкладок не найдено"))
-        def choose(*_):
-            if results.currentRow()>=0:dialog.accept()
-        def step(delta):
-            if rows:results.setCurrentRow((results.currentRow()+delta)%len(rows))
-        for keys,delta in [("Up",-1),("Down",1)]:
-            shortcut=QShortcut(QKeySequence(keys),field)
-            shortcut.setContext(Qt.WidgetShortcut)
-            shortcut.activated.connect(lambda d=delta:step(d))
-        field.textChanged.connect(update)
-        field.returnPressed.connect(choose)
-        results.itemClicked.connect(choose)
-        results.itemActivated.connect(choose)
-        update("")
-        field.setFocus()
-        caption(dialog,self.network.dark)
-        reveal(results)
-        if dialog.exec() and 0<=results.currentRow()<len(rows):
-            wi,idx,_=rows[results.currentRow()]
-            w=owners[wi]
-            if isValid(w) and w in windows:
-                if w.isMinimized():w.showNormal()
-                w.tabs.setCurrentIndex(idx)
-                w.raise_()
-                w.activateWindow()
-        dialog.deleteLater()
+        d=Finder(self)
+        d.catalog=Palette(owners,bool(LANG))
+        d.catalog.build(d)
+        d.filter_rows("")
+        caption(d,self.network.dark)
+        reveal(d.results)
+        if d.exec() and d.results.currentRow()>=0:
+            d.catalog.run(d.results.currentRow(),owners)
+        d.deleteLater()
 
     def clear(self):
         if QMessageBox.question(self, ("chrust" if LANG else "chrust"), ("Delete history and the previous session?" if LANG else "Удалить историю и список прошлого сеанса?")) == QMessageBox.Yes:
@@ -768,31 +569,8 @@ class Browser(QMainWindow):
         super().closeEvent(event)
 
     def make_page(self,pending=None):
-        page = Tab(self,pending)
-
-        def title(text):
-            i = page.browser.tabs.indexOf(page)
-            if i >= 0:
-                page.browser.strip.setTabText(i, text[:32].replace("&", "&&") or ("New tab" if LANG else "Новая вкладка"))
-
-        def sync(*args):
-            if page == page.browser.tabs.currentWidget():
-                page.browser.refresh()
-
-        def finished(ok):
-            if ok and page.browser.network.values["history"]:
-                page.browser.save(page.browser.data.visit, page.url().toString(), page.title())
-            if page == page.browser.tabs.currentWidget() and not page.browser.address.isModified():
-                page.browser.refresh()
-
-        def icon(value):
-            i = page.browser.tabs.indexOf(page)
-            if i >= 0:
-                page.browser.strip.setTabIcon(i, value)
-        page.iconChanged.connect(icon)
-        page.titleChanged.connect(title)
-        page.urlChanged.connect(sync)
-        page.loadFinished.connect(finished)
+        page=Tab(self,pending)
+        bind_page(page)
         return page
 
 

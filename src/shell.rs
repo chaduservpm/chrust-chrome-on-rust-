@@ -68,6 +68,7 @@ fn shortcuts(window: &Bound<'_, PyAny>) -> PyResult<()> {
         ("Shift+F3", "find_previous"),
         ("Ctrl+Shift+M", "free_memory"),
         ("Ctrl+Shift+A", "find_tab"),
+        ("Ctrl+K", "find_tab"),
         ("Ctrl++", "zoom_in"),
         ("Ctrl+=", "zoom_in"),
         ("Ctrl+-", "zoom_out"),
@@ -138,9 +139,9 @@ pub fn build_chrome(
     let finder = widgets.getattr("QPushButton")?.call1(("⌄",))?;
     finder.call_method1("setObjectName", ("findTab",))?;
     let label = if en {
-        "Search tabs"
+        "Tabs and commands"
     } else {
-        "Поиск по вкладкам"
+        "Вкладки и команды"
     };
     finder.call_method1("setToolTip", (format!("{label}  Ctrl+Shift+A"),))?;
     finder.call_method1("setAccessibleName", (label,))?;

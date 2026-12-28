@@ -14,17 +14,17 @@ pub struct Drag {
 #[pymethods]
 impl Drag {
     #[new]
-    fn new(source: usize, offset: i32, width: i32) -> Self {
+    pub fn new(source: usize, offset: i32, width: i32) -> Self {
         Self {
             source,
             offset,
             width: width.max(1),
         }
     }
-    fn position(&self, x: i32, window_width: i32) -> i32 {
+    pub fn position(&self, x: i32, window_width: i32) -> i32 {
         (x - self.offset).clamp(0, (window_width - self.width).max(0))
     }
-    fn target(&self, x: i32, rects: Vec<(i32, i32)>) -> usize {
+    pub fn target(&self, x: i32, rects: Vec<(i32, i32)>) -> usize {
         let center = x - self.offset + self.width / 2;
         let mut dest = self.source;
         for (i, (left, width)) in rects.iter().enumerate() {
