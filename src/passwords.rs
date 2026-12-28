@@ -183,28 +183,27 @@ impl PasswordBook {
         origin(url).unwrap_or_default()
     }
 
-    fn reveal_password(&self, index: usize, mut proof: PyRefMut<'_, Consent>) -> PyResult<String> {
+    fn reveal_login(
+        &self,
+        index: usize,
+        mut proof: PyRefMut<'_, Consent>,
+    ) -> PyResult<(String, String)> {
         proof.consume("view")?;
         let login = self.records.get(index).ok_or_else(|| error("changed"))?;
-        Ok(login.password.clone())
+        Ok((login.username.clone(), login.password.clone()))
     }
-    fn suggestions(&self, site: &str, prefix: &str) -> Vec<String> {
-        if prefix.is_empty() || !site.starts_with("https://") {
-            return Vec::new();
+    fn site_users(&self, site: &str) -> Vec<String> {
+        if !site.starts_with("https://") {
+            return vec![];
         }
-        let key = prefix.to_lowercase();
-        let mut names = self
+        let mut users = self
             .records
             .iter()
-            .filter(|entry| {
-                entry.username.to_lowercase().starts_with(&key)
-                    && origin(&entry.url).as_deref() == Ok(site)
-            })
+            .filter(|entry| !entry.username.is_empty() && origin(&entry.url).as_deref() == Ok(site))
             .map(|entry| entry.username.clone())
             .collect::<Vec<_>>();
-        names.sort_by_key(|user| (user.to_lowercase() != key, user.len()));
-        names.truncate(4);
-        names
+        users.sort_by_key(|user| user.len());
+        users
     }
     fn entries(&self) -> PyResult<Vec<(usize, String, String, String)>> {
         self.records

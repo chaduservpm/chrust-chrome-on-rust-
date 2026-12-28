@@ -11,6 +11,7 @@ pub struct Residency {
     outstanding: Option<u64>,
     last_check: Option<Instant>,
     pinned: bool,
+    discarded: bool,
 }
 impl Residency {
     fn invalidate(&mut self) {
@@ -66,6 +67,12 @@ impl Residency {
     #[new]
     fn new() -> Self {
         Self::default()
+    }
+    fn set_discarded(&mut self, discarded: bool) {
+        self.discarded = discarded;
+        if discarded {
+            self.invalidate();
+        }
     }
     fn visible(&mut self, visible: bool) {
         self.visibility(visible, Instant::now())
@@ -272,7 +279,8 @@ pub fn reclaim(window: &Bound<'_, PyAny>, manual: bool) -> PyResult<usize> {
         let state = tab.getattr("residency")?;
         let state = state.extract::<PyRef<'_, Residency>>()?;
         let Some(hidden) = state.hidden else { continue };
-        if state.pinned
+        if state.discarded
+            || state.pinned
             || state.outstanding.is_some()
             || now.duration_since(hidden).as_secs() < timeout
         {
@@ -291,6 +299,12 @@ pub fn reclaim(window: &Bound<'_, PyAny>, manual: bool) -> PyResult<usize> {
     let mut checks = 0;
     for (_, tab) in pending {
         if blocked(&tab)? {
+            // Avoid polling media and busy tabs every five seconds.
+            if !manual && !pressure {
+                tab.getattr("residency")?
+                    .extract::<PyRefMut<'_, Residency>>()?
+                    .last_check = Some(now);
+            }
             continue;
         }
         let handle = tab.getattr("residency")?;

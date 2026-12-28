@@ -224,7 +224,7 @@ class Tab(QWidget):
         self.view.setUrl(url)
     def navigated(self):
         self.navigation_id+=1
-        if self.browser.hints and self.browser.tabs.currentWidget()==self:self.browser.hints.dismiss()
+        if self.browser.hints and self.browser.tabs.currentWidget()==self:self.browser.hints.forget()
         self.residency.navigated()
     def loading_status(self,info):
         loading_status(self,info,bool(LANG))
@@ -280,7 +280,9 @@ class Tab(QWidget):
     def update_address(self,url):page_event(self,"url",url)
     def finish_navigation(self,ok):page_event(self,"finished",ok)
     def progress(self,n):loading_line(self,n)
-    def lifecycle(self,state):page_lifecycle(self,state,bool(LANG))
+    def lifecycle(self,state):
+        self.residency.set_discarded(state==QWebEnginePage.LifecycleState.Discarded)
+        page_lifecycle(self,state,bool(LANG))
     def selected(self,yes):
         self.residency.visible(yes)
         if not yes:
@@ -383,8 +385,45 @@ class LoginHints(QObject):
         self.wait=QTimer(self)
         self.wait.setSingleShot(True)
         self.wait.timeout.connect(self.query)
-        owner.tabs.currentChanged.connect(self.dismiss)
-        app.installEventFilter(self)
+        self.cached=None
+        self.users=[]
+        self.expiry=QTimer(self)
+        self.expiry.setSingleShot(True)
+        self.expiry.timeout.connect(self.forget)
+        owner.tabs.currentChanged.connect(self.forget)
+        app.focusChanged.connect(self.focus_changed)
+
+    def forget(self,*_):
+        self.cached=None
+        self.users=[]
+        self.expiry.stop()
+        self.dismiss()
+
+    def focus_changed(self,previous,current):
+        if previous is not None and isValid(previous):previous.removeEventFilter(self)
+        if current is None or current.window()!=self.owner:
+            self.dismiss()
+            return
+        if self.bar and self.bar.isAncestorOf(current):return
+        tab=self.owner.tabs.currentWidget()
+        if tab and tab.view and (current==tab.view or tab.view.isAncestorOf(current)):
+            current.installEventFilter(self)
+        else:self.dismiss()
+
+    def matches(self,site,prefix):
+        stat=(PROFILE_FOLDER/"passwords.dpapi").stat()
+        key=(site,stat.st_mtime_ns,stat.st_size,stat.st_ino)
+        if self.cached!=key:
+            self.users=PasswordBook(PROFILE_FOLDER).site_users(site)
+            self.cached=key
+        self.expiry.start(60000)
+        part=prefix.lower()
+        found=[]
+        for user in self.users:
+            if user.lower().startswith(part):
+                found.append(user)
+                if len(found)==4:break
+        return found
 
     def dismiss(self,*_):
         self.serial+=1
@@ -405,7 +444,7 @@ class LoginHints(QObject):
         tab=self.owner.tabs.currentWidget()
         if not tab or not tab.view or not (tab.view==obj or tab.view.isAncestorOf(obj)):return False
         if kind==QEvent.KeyRelease and event.key() in (Qt.Key_Escape,Qt.Key_Return,Qt.Key_Enter):return False
-        if tab.url().scheme()=="https" and (PROFILE_FOLDER/"passwords.dpapi").is_file():self.wait.start(220)
+        if tab.url().scheme()=="https":self.wait.start(220)
         return False
 
     def current(self,tab,serial,nav):
@@ -420,7 +459,7 @@ class LoginHints(QObject):
         def ready(prefix):
             if not isinstance(prefix,str) or not prefix or not self.current(tab,serial,nav):return
             site=PasswordBook.current_origin(bytes(tab.url().toEncoded()).decode("ascii"))
-            try:users=PasswordBook(PROFILE_FOLDER).suggestions(site,prefix)
+            try:users=self.matches(site,prefix)
             except Exception:return
             if not users:return
             bar=self.bar=QToolBar(self.owner)

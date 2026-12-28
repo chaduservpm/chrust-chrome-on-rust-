@@ -226,9 +226,32 @@ pub fn select_page(window: &Bound<'_, PyAny>, selected: i32) -> PyResult<()> {
     if wanted != timer.call_method0("isActive")?.is_truthy()? {
         timer.call_method0(if wanted { "start" } else { "stop" })?;
     }
-    for index in 0..count {
-        tabs.call_method1("widget", (index,))?
-            .call_method1("selected", (index == selected,))?;
+    // A tab can move to another window or change index on reorder. Track
+    // the widget, not the previous index, without retaining removed pages.
+    let current = tabs.call_method1("widget", (selected,))?;
+    if let Ok(reference) = window.getattr("_selected_tab") {
+        let previous = reference.call0()?;
+        if !previous.is_none()
+            && !previous.is(&current)
+            && window
+                .py()
+                .import("shiboken6")?
+                .call_method1("isValid", (&previous,))?
+                .is_truthy()?
+            && previous.getattr("browser")?.is(window)
+        {
+            previous.call_method1("selected", (false,))?;
+        }
+    }
+    if !current.is_none() {
+        let weak = window
+            .py()
+            .import("weakref")?
+            .call_method1("ref", (&current,))?;
+        window.setattr("_selected_tab", weak)?;
+        current.call_method1("selected", (true,))?;
+    } else if window.hasattr("_selected_tab")? {
+        window.delattr("_selected_tab")?;
     }
     Ok(())
 }

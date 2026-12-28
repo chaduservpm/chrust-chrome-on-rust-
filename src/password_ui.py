@@ -2,6 +2,29 @@
 from PySide6.QtWidgets import QInputDialog
 from PySide6.QtCore import QEventLoop,QEvent
 
+class PrivateClipboard:
+    def __init__(self):
+        self.sequence=0
+        self.timer=QTimer(app)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.clear)
+        app.aboutToQuit.connect(self.clear)
+
+    def put(self,owner,text):
+        self.sequence=private_copy(int(owner.winId()),text)
+        self.retries=5
+        self.timer.start(30000)
+
+    def clear(self):
+        if not self.sequence:return
+        if expire_copy(self.sequence):
+            self.sequence=0
+        elif self.retries:
+            self.retries-=1
+            self.timer.start(200)
+
+private_clipboard=PrivateClipboard()
+
 class SecretDialog(QDialog):
     def __init__(self,parent):
         super().__init__(parent)
@@ -125,7 +148,7 @@ def password_manager(browser,fill=False,suggestion=None):
         index=item.data(Qt.UserRole)
         try:
             proof=verify_windows(dialog,"view")
-            secret=book.reveal_password(index,proof)
+            username,secret=book.reveal_login(index,proof)
         except Exception as exc:return failure(exc)
         popup=SecretDialog(dialog)
         popup.setWindowTitle(tr("Сохранённый пароль","Saved password"))
@@ -136,12 +159,34 @@ def password_manager(browser,fill=False,suggestion=None):
         site.setWordWrap(True)
         site.setText(item.text())
         layout.addWidget(site)
-        field=QLineEdit()
-        field.setMaxLength(65536)
-        field.setReadOnly(True)
-        field.setText(secret)
-        del secret
-        layout.addWidget(field)
+        status=QLabel()
+        status.setObjectName("hint")
+        def copy_value(value):
+            try:private_clipboard.put(popup,value)
+            except RuntimeError:
+                status.setText(tr("Буфер занят. Попробуйте ещё раз.","Clipboard busy. Try again."))
+                return
+            status.setText(tr("Скопировано · автоочистка через 30 секунд","Copied · clears in 30 seconds"))
+        def row(label,text):
+            line=QHBoxLayout()
+            field=QLineEdit()
+            field.setMaxLength(65536)
+            field.setReadOnly(True)
+            field.setText(text)
+            field.setContextMenuPolicy(Qt.NoContextMenu)
+            field.setFocusPolicy(Qt.NoFocus)
+            button=QPushButton(label)
+            button.setEnabled(bool(text))
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda checked=False:copy_value(field.text()))
+            line.addWidget(field,1)
+            line.addWidget(button)
+            layout.addLayout(line)
+            return field
+        login_field=row(tr("Скопировать логин","Copy username"),username)
+        field=row(tr("Скопировать пароль","Copy password"),secret)
+        del username,secret
+        layout.addWidget(status)
         hint=QLabel(tr("Скроется через 5 минут бездействия или при смене приложения.","Hidden after 5 minutes of inactivity or when switching apps."))
         hint.setObjectName("hint")
         hint.setWordWrap(True)
@@ -155,6 +200,7 @@ def password_manager(browser,fill=False,suggestion=None):
         try:popup.display()
         finally:
             app.applicationStateChanged.disconnect(hide_secret)
+            login_field.clear()
             field.clear()
             popup.deleteLater()
     def open_selected(*_):
