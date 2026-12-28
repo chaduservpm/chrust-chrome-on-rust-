@@ -1,0 +1,21 @@
+name: Publish Windows setup
+on:
+  push:
+    branches: [verify-chrust-1000]
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          cat setup.?? > chrust-1.0.0-Setup-x64.exe
+          echo "21020a4bb16c6a3382cc496d162e96edca1bffbe83d0fde4ad18865a0097c548  chrust-1.0.0-Setup-x64.exe" | sha256sum -c
+          gh release create v1.0.0 chrust-1.0.0-Setup-x64.exe --target a49a6c638527e524938b459fefcf6fcd27f8d842 --latest --title "chrust 1.0.0 · Windows x64" --notes "Вкладки и команды по Ctrl+K, поиск паролей по тегам, импорт и экспорт CSV (url,username,password,comment,tags), новые анимации. Закройте браузер перед установкой. Сборка без тестирования и цифровой подписи. Используйте только тестовые данные. SHA-256 — 21020a4bb16c6a3382cc496d162e96edca1bffbe83d0fde4ad18865a0097c548"
+        env:
+          GH_TOKEN: ${{ github.token }}
