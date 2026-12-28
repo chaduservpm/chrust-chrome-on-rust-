@@ -112,7 +112,7 @@ impl Profile {
 
 #[test]
 fn roundtrip() {
-    let path = std::env::temp_dir().join(format!("iskra-{}.json", std::process::id()));
+    let path = std::env::temp_dir().join(format!("chrust-{}.json", std::process::id()));
     let mut p = Profile {
         path: Some(path.clone()),
         ..Default::default()
@@ -138,4 +138,43 @@ fn private() {
     let mut p = Profile::open(None).unwrap();
     p.visit("https://example.org/".into(), "".into()).unwrap();
     assert!(p.history.is_empty());
+}
+
+/// Import only the two known profile files, once. Never modify the source
+/// directory or overwrite a profile created by a newer installation.
+#[pyfunction]
+pub fn profile_folder(base: PathBuf, private: bool) -> io::Result<PathBuf> {
+    let dest = base.join("chrust");
+    let source = base.join("iskra");
+    let marker = dest.join(".profile-v1");
+    if private || marker.exists() || !source.is_dir() {
+        return Ok(dest);
+    }
+    fs::create_dir_all(&dest)?;
+    for name in ["profile.json", "network.ini"] {
+        let old = source.join(name);
+        let new = dest.join(name);
+        if new.exists() || !old.is_file() || old.is_symlink() {
+            continue;
+        }
+        let temp = dest.join(format!(".import-{}-{name}", std::process::id()));
+        let mut input = fs::File::open(old)?;
+        let mut output = fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&temp)?;
+        let result = (|| -> io::Result<()> {
+            io::copy(&mut input, &mut output)?;
+            output.sync_all()?;
+            drop(output);
+            if !new.exists() {
+                fs::rename(&temp, &new)?;
+            }
+            Ok(())
+        })();
+        let _ = fs::remove_file(temp);
+        result?;
+    }
+    fs::write(marker, b"1")?;
+    Ok(dest)
 }

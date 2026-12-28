@@ -15,6 +15,7 @@ mod vault;
 mod vpn;
 mod vpn_panel;
 mod windows;
+mod workspace;
 use pyo3::{prelude::*, types::PyDict};
 use url::Url;
 
@@ -137,11 +138,51 @@ fn action(ui: &Bound<'_, PyAny>, command: &str, index: i32) -> PyResult<()> {
     Ok(())
 }
 
+// These sources remain in the binary's read-only mapping until requested.
+// Avoid allocating and compiling the optional VPN and test modules at startup.
+macro_rules! script {
+    ($file:literal) => {
+        std::ffi::CStr::from_bytes_with_nul(concat!(include_str!($file), "\0").as_bytes())
+            .expect("embedded Python source")
+    };
+}
+#[pyfunction]
+fn load_vpn(scope: &Bound<'_, PyDict>) -> PyResult<()> {
+    if !scope.contains("vpn_tab")? {
+        scope.py().run(script!("vpn.py"), Some(scope), None)?;
+    }
+    Ok(())
+}
+
 fn main() -> PyResult<()> {
     #[cfg(windows)]
     std::env::set_current_dir(std::env::current_exe()?.parent().unwrap())?;
     Python::with_gil(|py| {
         let globals = PyDict::new(py);
+        globals.set_item(
+            "ensure_downloads",
+            wrap_pyfunction!(download::ensure_downloads, py)?,
+        )?;
+        globals.set_item(
+            "download_row",
+            wrap_pyfunction!(download::download_row, py)?,
+        )?;
+        globals.set_item(
+            "update_download",
+            wrap_pyfunction!(download::update_download, py)?,
+        )?;
+        globals.set_item("VERSION", env!("CARGO_PKG_VERSION"))?;
+        globals.set_item(
+            "profile_folder",
+            wrap_pyfunction!(profile::profile_folder, py)?,
+        )?;
+        globals.set_item("reclaim", wrap_pyfunction!(memory::reclaim, py)?)?;
+        globals.set_item("show_find", wrap_pyfunction!(workspace::show_find, py)?)?;
+        globals.set_item(
+            "refresh_navigation",
+            wrap_pyfunction!(workspace::refresh_navigation, py)?,
+        )?;
+        globals.set_item("load_vpn", wrap_pyfunction!(load_vpn, py)?)?;
         globals.set_item(
             "populate_library",
             wrap_pyfunction!(library::populate_library, py)?,
@@ -215,13 +256,15 @@ fn main() -> PyResult<()> {
         globals.set_item("tab_width", wrap_pyfunction!(tabs::tab_width, py)?)?;
         globals.set_item("Profile", py.get_type::<profile::Profile>())?;
         globals.set_item("action", wrap_pyfunction!(action, py)?)?;
-        py.run(
-            &std::ffi::CString::new(concat!(include_str!("vpn.py"), "\n", include_str!("ui.py")))
-                .unwrap(),
-            Some(&globals),
-            None,
-        )
-        .map_err(|e| {
+        let run = || -> PyResult<()> {
+            py.run(script!("ui.py"), Some(&globals), None)?;
+            if std::env::var_os("CHRUST_TEST").is_some_and(|v| !v.is_empty()) {
+                load_vpn(&globals)?;
+                py.run(script!("smoke.py"), Some(&globals), None)?;
+            }
+            py.run(script!("event_loop.py"), Some(&globals), None)
+        };
+        run().map_err(|e| {
             e.print(py);
             e
         })

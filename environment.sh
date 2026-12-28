@@ -1,0 +1,5 @@
+export PATH="$HOME/.cargo/bin:$PWD/.venv/bin:$PATH"
+export PYO3_PYTHON="$PWD/.venv/bin/python"
+export PYTHONPATH="$("$PYO3_PYTHON" -c 'import site; print(site.getsitepackages()[0])')"
+export LD_LIBRARY_PATH="$("$PYO3_PYTHON" -c 'import sys; print(sys.base_prefix+"/lib")'):${LD_LIBRARY_PATH:-}"
+export LIBRARY_PATH="$LD_LIBRARY_PATH"

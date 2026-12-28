@@ -206,3 +206,119 @@ pub fn blocked(tab: &Bound<'_, PyAny>) -> PyResult<bool> {
         .extract::<String>()?
         == "Active")
 }
+
+/// Ask Windows once per sweep, independently of the number of tabs.
+/// Processes on other platforms use the user-selected timeout.
+#[cfg(windows)]
+fn low_memory() -> bool {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Status {
+        size: u32,
+        load: u32,
+        total: u64,
+        available: u64,
+        total_page: u64,
+        free_page: u64,
+        total_virtual: u64,
+        free_virtual: u64,
+        extended: u64,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(status: *mut Status) -> i32;
+    }
+    let mut status = Status {
+        size: std::mem::size_of::<Status>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: size and layout match MEMORYSTATUSEX and the OS does not
+    // retain the pointer after the synchronous call.
+    let success = unsafe { GlobalMemoryStatusEx(&mut status) };
+    success != 0 && (status.load >= 88 || status.available < 512 * 1024 * 1024)
+}
+#[cfg(not(windows))]
+fn low_memory() -> bool {
+    false
+}
+
+#[pyfunction]
+pub fn reclaim(window: &Bound<'_, PyAny>, manual: bool) -> PyResult<usize> {
+    let configured = window
+        .getattr("network")?
+        .getattr("delay")?
+        .extract::<u64>()?;
+    if configured == 0 && !manual {
+        return Ok(0);
+    }
+    let pressure = low_memory();
+    let timeout = if manual {
+        0
+    } else if pressure {
+        configured.min(15)
+    } else {
+        configured
+    };
+    let tabs = window.getattr("tabs")?;
+    let count = tabs.call_method0("count")?.extract::<i32>()?;
+    let current = tabs.call_method0("currentIndex")?.extract::<i32>()?;
+    let now = Instant::now();
+    let mut pending = Vec::new();
+    for index in 0..count {
+        if index == current {
+            continue;
+        }
+        let tab = tabs.call_method1("widget", (index,))?;
+        if tab.getattr("view")?.is_none() {
+            continue;
+        }
+        let state = tab.getattr("residency")?;
+        let state = state.extract::<PyRef<'_, Residency>>()?;
+        let Some(hidden) = state.hidden else { continue };
+        if state.pinned
+            || state.outstanding.is_some()
+            || now.duration_since(hidden).as_secs() < timeout
+        {
+            continue;
+        }
+        if !manual
+            && state
+                .last_check
+                .is_some_and(|last| now.duration_since(last) < Duration::from_secs(30))
+        {
+            continue;
+        }
+        pending.push((hidden, tab));
+    }
+    pending.sort_by_key(|(hidden, _)| *hidden);
+    let mut checks = 0;
+    for (_, tab) in pending {
+        if blocked(&tab)? {
+            continue;
+        }
+        let handle = tab.getattr("residency")?;
+        let ticket = {
+            let mut state = handle.extract::<PyRefMut<'_, Residency>>()?;
+            if manual {
+                state.last_check = None;
+            }
+            state.due(
+                now,
+                if manual {
+                    Duration::from_nanos(1)
+                } else {
+                    Duration::from_secs(timeout)
+                },
+                false,
+            )
+        };
+        if let Some(ticket) = ticket {
+            tab.call_method1("check_idle", (ticket, manual))?;
+            checks += 1;
+            if !manual && checks >= if pressure { 8 } else { 3 } {
+                break;
+            }
+        }
+    }
+    Ok(checks)
+}

@@ -32,6 +32,24 @@ pub fn populate_library(window: &Bound<'_, PyAny>, en: bool) -> PyResult<()> {
         };
         menu_action(&menu, if en { eng } else { ru }, handler)?;
     }
+    menu_action(
+        &menu,
+        if en {
+            "Find on page\tCtrl+F"
+        } else {
+            "Найти на странице\tCtrl+F"
+        },
+        window.getattr("begin_find")?,
+    )?;
+    menu_action(
+        &menu,
+        if en {
+            "Free memory\tCtrl+Shift+M"
+        } else {
+            "Освободить память\tCtrl+Shift+M"
+        },
+        window.getattr("free_memory")?,
+    )?;
     menu.call_method0("addSeparator")?;
     for (field, ru, eng) in [
         ("bookmarks", "Закладки", "Bookmarks"),
@@ -93,6 +111,11 @@ pub fn populate_library(window: &Bound<'_, PyAny>, en: bool) -> PyResult<()> {
         if en { "Settings" } else { "Настройки" },
         window.getattr("edit_preferences")?,
     )?;
+    let version = menu.call_method1(
+        "addAction",
+        (concat!("chrust  ", env!("CARGO_PKG_VERSION")),),
+    )?;
+    version.call_method1("setEnabled", (false,))?;
     Ok(())
 }
 

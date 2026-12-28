@@ -41,7 +41,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def fetch(url,results):
     try:
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
-        req=urllib.request.Request(url,headers={'Accept':'text/plain','User-Agent':'chrust/0.50','Hwid':hashlib.sha256((socket.gethostname()+os.getenv('USERNAME','')+'chrust').encode()).hexdigest()})
+        req=urllib.request.Request(url,headers={'Accept':'text/plain','User-Agent':'chrust/'+VERSION,'Hwid':hashlib.sha256((socket.gethostname()+os.getenv('USERNAME','')+'chrust').encode()).hexdigest()})
         with opener.open(req,timeout=15) as response:
             rows=parse_subscription(response.read(524288))
         results.put(rows)

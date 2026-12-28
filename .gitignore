@@ -1,2 +1,9 @@
 /target
 .venv/
+__pycache__/
+*.py[cod]
+/dist/
+*.sqlite3*
+/private.txt
+/.env
+/chrust-*-Setup-*.exe

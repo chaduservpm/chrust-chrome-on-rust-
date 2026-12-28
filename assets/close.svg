@@ -1,1 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path d="M4 4l8 8m-8 0l8-8" fill="none" stroke="#7886a5" stroke-linecap="round" stroke-width="1.8"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>chrust · Close tab</title>
+  <path d="M4.6 4.6l6.8 6.8m0-6.8l-6.8 6.8" stroke="#8996b6" stroke-width="1.7" stroke-linecap="round"/>
+</svg>

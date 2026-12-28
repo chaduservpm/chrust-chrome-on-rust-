@@ -28,6 +28,11 @@ pub fn theme(dark: bool) -> String {
     QPushButton#primary:hover {{background:#6774ff}}
     QPushButton#primary:pressed {{background:#414bd6}}
     QComboBox QAbstractItemView {{selection-background-color:{hover}; selection-color:{fg};padding:6px}}
+    QToolBar#findBar {{spacing:6px;padding:5px 14px;background:{chrome};border-top:1px solid {line};}}
+    QToolBar#findBar QPushButton {{color:{accent};border-radius:11px;font-size:18px;}}
+    QLabel#findCount,QLabel#downloadStatus {{color:{accent};font-size:13px;font-weight:600;padding:4px 10px;}}
+    QDockWidget::title {{background:{chrome};color:{fg};padding:10px 14px;}}
+    QStatusBar {{background:{chrome};color:{muted};font-size:13px;}}
     QToolBar#strip {{padding:4px 12px 0 12px}}
     QToolBar QLineEdit {{background:{chrome_field};margin:0 5px;border:1px solid {line};border-radius:18px;padding:8px 16px}}
     QToolBar QLineEdit:focus {{border-color:{accent}}}

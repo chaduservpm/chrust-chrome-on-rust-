@@ -162,6 +162,7 @@ class Network(QDialog):
             for k in ("enabled","auto","exclusive","server"):self.store.remove(k)
     make_switch=staticmethod(Switch)
     def make_vpn(self):
+        load_vpn(globals())
         vpn_tab(self,LANG)
     def data_buttons(self,group):
         row=QHBoxLayout()
@@ -452,6 +453,7 @@ class Tab(QWidget):
         self.failure=Failure(self,browser)
         self.failure.setGeometry(self.rect())
         self.view.loadStarted.connect(self.residency.navigated)
+        self.page().findTextFinished.connect(self.search_result)
         for name in ("loadFinished","urlChanged","titleChanged","iconChanged"):
             getattr(self.view,name).connect(getattr(self,name).emit)
         def fullscreen(req):
@@ -470,6 +472,11 @@ class Tab(QWidget):
         else:
             browser.strip.setTabTextColor(browser.tabs.indexOf(self),QColor())
         self.home=self.search=self.links=self.logo=None
+    def search_result(self,result):
+        w=self.browser
+        if w.tabs.currentWidget()==self and getattr(w,"find_target",None)==self:
+            w.find_count.setText(f"{result.activeMatch()} / {result.numberOfMatches()}" if w.find_input.text() else "")
+
     def lifecycle(self,state):
         i=self.browser.tabs.indexOf(self)
         if i>=0:
@@ -488,13 +495,10 @@ class Tab(QWidget):
             self.setUrl(self.pending)
         if self.view and self.page().lifecycleState()!=QWebEnginePage.LifecycleState.Active:
             self.page().setLifecycleState(QWebEnginePage.LifecycleState.Active)
-    def reduce(self,delay):
-        if not self.view or self.residency.protected:return
-        ticket=self.residency.inspect(delay,blocked(self))
-        if ticket is None:return
+    def check_idle(self,ticket,manual):
         def checked(clean):
             if not isValid(self) or not isValid(self.view):return
-            if self.residency.approve(ticket,clean is True and not blocked(self) and self.browser.network.delay>0):
+            if self.residency.approve(ticket,clean is True and not blocked(self) and (manual or self.browser.network.delay>0)):
                 self.page().setLifecycleState(QWebEnginePage.LifecycleState.Discarded)
         self.page().runJavaScript("globalThis.chrustCanSleep?.() === true",1,checked)
 
@@ -583,21 +587,13 @@ class Tab(QWidget):
 class Downloads(QDockWidget):
     def __init__(self, browser):
         super().__init__(("Downloads" if LANG else "Загрузки"), browser)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        body = QWidget()
-        self.rows = QVBoxLayout(body)
-        self.rows.addStretch()
-        self.empty = QLabel(("No downloads yet" if LANG else "Загрузок пока нет"))
-        self.rows.insertWidget(0, self.empty)
-        scroll.setWidget(body)
-        self.setWidget(scroll)
         browser.addDockWidget(Qt.BottomDockWidgetArea, self)
         self.hide()
 
         QShortcut(QKeySequence("Ctrl+J"), browser).activated.connect(self.toggle)
 
     def toggle(self):
+        ensure_downloads(self,bool(LANG))
         self.setVisible(not self.isVisible())
 
     def choose(self, suggested):
@@ -614,32 +610,17 @@ class Downloads(QDockWidget):
         path = Path(selected)
         job.setDownloadDirectory(str(path.parent))
         job.setDownloadFileName(path.name)
-        row = QHBoxLayout()
-        label = QLabel(path.name)
-        label.setTextFormat(Qt.PlainText)
-        label.setToolTip(str(path))
-        status = QLabel()
-        cancel = QPushButton(("Cancel" if LANG else "Отменить"))
-        cancel.clicked.connect(job.cancel)
-        row.addWidget(label, 1)
-        row.addWidget(status)
-        row.addWidget(cancel)
-        self.rows.insertLayout(0, row)
-        self.empty.hide()
-        self.show()
-
-        def update(*args):
-            state = job.state().name
-            text = {"DownloadCompleted": ("Done" if LANG else "Готово"), "DownloadCancelled": ("Cancelled" if LANG else "Отменено"),
-                    "DownloadInterrupted": ("Error — " if LANG else "Ошибка — ") + job.interruptReasonString()}.get(state)
-            cancel.setVisible(text is None)
-            status.setText(text or progress(job.receivedBytes(), job.totalBytes()))
-
+        status,cancel=download_row(self,job,path.name,str(path),bool(LANG))
+        def update(*_):
+            if not isValid(status) or not isValid(job):return
+            if update_download(job,status,cancel,bool(LANG)):
+                job.receivedBytesChanged.disconnect(update)
+                job.stateChanged.disconnect(update)
+                job.deleteLater()
         job.receivedBytesChanged.connect(update)
         job.stateChanged.connect(update)
-        job.accept()
         update()
-
+        job.accept()
 
 windows=[]
 class Browser(QMainWindow):
@@ -648,7 +629,7 @@ class Browser(QMainWindow):
     def __init__(self,root=None,empty=False):
         super().__init__()
         private = bool(os.getenv("CHRUST_PRIVATE"))
-        folder = Path(os.getenv("XDG_DATA_HOME") or os.getenv("LOCALAPPDATA") or Path.home()/".local/share") / "iskra"
+        folder = PROFILE_FOLDER
         self.root=root or self
         self.closed_tabs=root.closed_tabs if root else ClosedTabs()
         self.data = root.data if root else Profile(None if private else folder / "profile.json")
@@ -666,11 +647,15 @@ class Browser(QMainWindow):
         if root:self.setAttribute(Qt.WA_DeleteOnClose)
         windows.append(self)
         QShortcut(QKeySequence("Ctrl+N"),self).activated.connect(self.new_window)
+        self.find_target=None
+        for keys,slot in [("Ctrl+F",self.begin_find),("F3",self.find_next),("Shift+F3",self.find_previous),("Ctrl+Shift+M",self.free_memory)]:
+            QShortcut(QKeySequence(keys),self).activated.connect(slot)
 
         self.private=private
         self._engine=None
         self.sweep=QTimer(self)
         self.sweep.setInterval(5000)
+        self.sweep.setTimerType(Qt.VeryCoarseTimer)
         self.sweep.timeout.connect(self.conserve)
 
         self.setWindowTitle(("chrust · Private window" if LANG else "chrust · Приватное окно") if private else ("chrust" if LANG else "chrust"))
@@ -761,23 +746,51 @@ class Browser(QMainWindow):
     def callback(self,command):
         return lambda checked=False:action(self,command,-1)
 
+    def begin_find(self):
+        show_find(self,bool(LANG))
+        page=self.tabs.currentWidget()
+        if page and page.view:
+            self.find_target=page
+            if self.find_input.text():self.search_changed()
+
+    def end_find(self):
+        previous=self.find_target
+        self.find_target=None
+        if hasattr(self,"find_bar"):
+            self.find_bar.hide()
+            self.find_count.clear()
+        if previous is not None and isValid(previous) and previous.view:
+            previous.page().findText("")
+            if previous==self.tabs.currentWidget():previous.view.setFocus()
+
+    def search_changed(self,*_):
+        if self.find_target:self.find_target.page().findText(self.find_input.text())
+
+    def find_next(self):
+        if not self.find_target:return self.begin_find()
+        self.search_changed()
+
+    def find_previous(self):
+        if not self.find_target:return self.begin_find()
+        self.find_target.page().findText(self.find_input.text(),QWebEnginePage.FindFlag.FindBackward)
+
+    def free_memory(self):
+        requests=sum(reclaim(w,True) for w in list(windows))
+        message=(f"Checking {requests} background tabs" if LANG else f"Проверяю фоновые вкладки для выгрузки · {requests}") if requests else ("No idle tabs available" if LANG else "Нет доступных фоновых вкладок")
+        self.statusBar().showMessage(message,3200)
+
     def selection(self,idx):
+        if self.find_target and self.find_target!=self.tabs.currentWidget():self.end_find()
+        self.address.setModified(False)
         if self.tabs.count()>1 and self.network.delay:
             if not self.sweep.isActive():self.sweep.start()
         else:self.sweep.stop()
         for i in range(self.tabs.count()):self.tabs.widget(i).selected(i==idx)
     def conserve(self):
-        if not self.network.delay:return
-        for i in range(self.tabs.count()):
-            if i!=self.tabs.currentIndex():self.tabs.widget(i).reduce(self.network.delay)
-    def refresh(self, *args):
-        page = self.tabs.currentWidget()
-        if page:
-            self.address.setText(page.url().toString())
-            loaded = not page.url().isEmpty()
-            self.back.setEnabled(bool(page.view and page.view.history().canGoBack()))
-            self.forward.setEnabled(bool(page.view and page.view.history().canGoForward()))
-        refresh_star(self)
+        if self.network.delay:reclaim(self,False)
+
+    def refresh(self,*args):
+        refresh_navigation(self)
 
     def save(self, method, *args):
         try:
@@ -922,12 +935,15 @@ def language():
     default = int(not (locale.getlocale()[0] or "").lower().startswith(("ru", "russian")))
     if os.name == "nt":
         default = int(QSettings(r"HKEY_CURRENT_USER\Software\chrust", QSettings.NativeFormat).value("InstallerLanguage", "1049", type=str) == "1033")
-    folder = Path(os.getenv("XDG_DATA_HOME") or os.getenv("LOCALAPPDATA") or Path.home()/".local/share") / "iskra"
+    folder = PROFILE_FOLDER
     return QSettings(str(folder/"network.ini"), QSettings.IniFormat).value("lang", default, type=int)
 
 
 QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
+BASE_DIR=Path(os.getenv("XDG_DATA_HOME") or os.getenv("LOCALAPPDATA") or Path.home()/".local/share")
+PROFILE_FOLDER=Path(profile_folder(BASE_DIR,bool(os.getenv("CHRUST_PRIVATE"))))
 app = QApplication(["chrust"])
+app.setApplicationVersion(VERSION)
 app.setWindowIcon(QIcon("assets/chrust.ico"))
 app.setApplicationDisplayName("chrust")
 if os.name == "nt":
@@ -941,203 +957,3 @@ if os.name == "nt":
         sys.stdout = sys.stderr
 window = Browser()
 window.show()
-if os.getenv("CHRUST_TEST"):
-    from PySide6.QtGui import QMouseEvent
-    from PySide6.QtCore import QEvent,QPointF
-    def drag_check():
-        strip=window.strip
-        original=window.tabs.currentWidget()
-        window.new.click()
-        app.processEvents()
-        dest=window.tabs.currentWidget()
-        start=strip.tabRect(0).center()
-        end=QPoint(window.width()-40,start.y())
-        def send(kind,pos,key,buttons):
-            event=QMouseEvent(kind,QPointF(pos),QPointF(strip.mapToGlobal(pos)),key,buttons,Qt.NoModifier)
-            QApplication.sendEvent(strip,event)
-        send(QEvent.MouseButtonPress,start,Qt.LeftButton,Qt.LeftButton)
-        send(QEvent.MouseMove,end,Qt.NoButton,Qt.LeftButton)
-        assert strip.ghost and strip.ghost.width()==strip.tabRect(0).width()
-        assert strip.ghost.geometry().right()<window.width()
-        send(QEvent.MouseButtonRelease,end,Qt.LeftButton,Qt.NoButton)
-        assert strip.ghost is None and window.tabs.widget(1)==original
-        assert window.tabs.currentWidget()==original and window.tabs.widget(0)==dest
-        start=strip.tabRect(0).center()
-        end=QPoint(start.x(),start.y()+165)
-        send(QEvent.MouseButtonPress,start,Qt.LeftButton,Qt.LeftButton)
-        send(QEvent.MouseMove,end,Qt.NoButton,Qt.LeftButton)
-        send(QEvent.MouseButtonRelease,end,Qt.LeftButton,Qt.NoButton)
-        assert len(windows)==2 and windows[-1].tabs.currentWidget()==dest and dest.browser==windows[-1]
-        windows[-1].close()
-        assert window.tabs.currentWidget()==original and window._engine is None
-    drag_check()
-    window.network.build()
-    reset_form(window.network)
-    assert not app.windowIcon().isNull()
-    assert window.provider == "Google" and window.strip.count() == 1
-    assert window.new_title == ("New tab" if LANG else "Новая вкладка")
-    page = window.tabs.currentWidget()
-    def add_sample():
-        dialog=QApplication.activeModalWidget()
-        fields=dialog.findChildren(QLineEdit)
-        fields[0].setText("Sample")
-        fields[1].setText("example.org")
-        dialog.findChild(QPushButton).click()
-    QTimer.singleShot(30,add_sample)
-    page.change(window)
-    assert window.network.quick[-1]==["Sample",site("example.org")]
-    assert json.loads(window.network.store.value("quick09"))[-1][0]=="Sample"
-    assert page.links.count()==6
-    from nacl.public import PublicKey,SealedBox
-    pair_test=Pair(window.network.store)
-    raw=base64.urlsafe_b64decode(pair_test.arg[2:]+"=")
-    payload=["CH-AB12-CD34-EF56",raw[32:].hex(),"https://example.org/test",int(time.time())+500,int(time.time())+300]
-    token="CH3-"+base64.urlsafe_b64encode(SealedBox(PublicKey(raw[:32])).encrypt(json.dumps(payload).encode())).decode().rstrip("=")
-    grant=Path(os.environ["XDG_DATA_HOME"])/"test.chrustvpn"
-    grant.write_text(token)
-    try:pair_test.accept(token,"CH-AAAA-BBBB-CCCC")
-    except ValueError:pass
-    else:raise AssertionError("Wrong account code accepted")
-    assert pair_test.accept(activation_file(grant,payload[0]),payload[0])[0]==payload[2]
-    for other in (pair_test,Pair(window.network.store)):
-        try:other.accept(token,payload[0])
-        except Exception:pass
-        else:raise AssertionError("Replayed token")
-    if os.name=="nt":assert Pair(window.network.store).arg[:44]==pair_test.arg[:44]
-    pair_test.close()
-    from http.server import BaseHTTPRequestHandler, HTTPServer
-    from threading import Thread
-
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            if self.path == "http://iskra.test/check":
-                server.proxied = True
-            self.send_response(451 if self.path == "/restricted" else 200)
-            self.send_header("Content-Type", "text/html")
-            self.end_headers()
-            self.wfile.write(b"<title>Test</title><p>OK</p>")
-
-    server = HTTPServer(("127.0.0.1", 0), Handler)
-    Thread(target=server.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{server.server_port}/"
-    QTimer.singleShot(35000, app.quit)
-    passed = False
-
-    def verify(ok):
-        global passed
-        assert ok and page.title() == "Test"
-        assert page.home is None
-        renderer=page.page()
-        action(window,"new",-1)
-        other=window.detach(0,window.pos())
-        assert other.tabs.currentWidget()==page and page.page()==renderer and page.title()=="Test"
-        assert transfer_tab(other,window,0)
-        assert page.page()==renderer and page.browser==window
-        action(window,"close",0)
-        window.bookmark()
-        assert window.data.marked(url)
-        assert bool(window.data.history) != bool(os.getenv("CHRUST_PRIVATE"))
-        window.populate()
-        action(window, "new", -1)
-        assert window.tabs.count() == 2 and not window.address.text()
-        assert window.tabs.currentWidget().home.isVisible()
-        action(window, "close", -1)
-        assert window.tabs.currentWidget() == page and window.address.text() == url
-        output = Path(test_dir.name)/"result.bin"
-        window.downloads.choose = lambda suggested: str(output)
-        def done(job):
-            def check():
-                if job.isFinished():
-                    assert output.read_bytes() == b"<title>Test</title><p>OK</p>"
-                    assert window.downloads.isVisible()
-                    assert window.downloads.rows.itemAt(0).layout().itemAt(1).widget().text() == ("Done" if LANG else "Готово")
-                    QTimer.singleShot(0, network_test)
-            job.isFinishedChanged.connect(check)
-            QTimer.singleShot(0, check)
-        window.engine.downloadRequested.connect(done)
-        page.page().download(QUrl(url+"file"), "result.bin")
-
-    # Loopback fixture only. It never forwards a connection.
-    from socketserver import ThreadingTCPServer, StreamRequestHandler
-
-    class SocksFixture(StreamRequestHandler):
-        def handle(self):
-            self.connection.settimeout(8)
-            header = self.rfile.read(2)
-            if not header:
-                return
-            assert header[0] == 5
-            self.rfile.read(header[1])
-            self.wfile.write(bytes([5, 0]))
-            if self.rfile.read(4) != bytes([5,1,0,3]):
-                return
-            domain = self.rfile.read(self.rfile.read(1)[0])
-            self.rfile.read(2)
-            if domain != b"chrust.test":
-                return
-            self.wfile.write(bytes([5,0,0,1,127,0,0,1,0,80]))
-            request = self.rfile.readline()
-            if request.startswith(b"GET /verify "):
-                self.server.received = True
-            while self.rfile.readline() not in (b"", b"\r\n"):
-                pass
-            self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK")
-
-    socks = ThreadingTCPServer(("127.0.0.1",0), SocksFixture)
-    socks.received = False
-    Thread(target=socks.serve_forever,daemon=True).start()
-
-    def network_test():
-        assert window.domains.match(QUrl("https://www.instagram.com/"))
-        assert not window.domains.match(QUrl("https://instagram.com.invalid/"))
-        action(window, "new", -1)
-        test = window.tabs.currentWidget()
-
-        def restricted(ok):
-            test.loadFinished.disconnect(restricted)
-            QTimer.singleShot(100, configure)
-
-        def configure():
-            assert test.failure.isVisible(), test.failure.details.text()
-            assert "451" in test.failure.details.text() and test.failure.offer.isVisible()
-            net = window.network
-            assert not hasattr(net,"pool") and site("example.org")=="https://example.org/"
-            assert not site("javascript:alert(1)")
-            key=Pair()
-            key.close()
-            net.route(True,f"socks5://127.0.0.1:{socks.server_address[1]}")
-            test.loadFinished.connect(socks_done)
-            QTimer.singleShot(800, lambda: test.setUrl(QUrl("http://chrust.test/verify")))
-
-        def socks_done(ok):
-            assert ok and socks.received
-            window.network.route(False,"")
-            action(window, "close", -1)
-            finish()
-
-        test.loadFinished.connect(restricted)
-        test.setUrl(QUrl(url+"restricted"))
-
-    def finish():
-        assert window.strip.count() == 1
-        global passed
-        window.close()
-        if not os.getenv("CHRUST_PRIVATE"):
-            saved = Profile(Path(os.environ["XDG_DATA_HOME"])/"iskra/profile.json")
-            assert saved.session == [url] and saved.marked(url)
-        passed = True
-        if os.getenv("CHRUST_REPORT"):
-            Path(os.environ["CHRUST_REPORT"]).write_text("OK")
-        if os.name != "nt":
-            print("OK", flush=True)
-        app.quit()
-
-    page.loadFinished.connect(verify)
-    field = page.home.findChild(QLineEdit)
-    field.setText(url)
-    field.returnPressed.emit()
-app.exec()
-if os.getenv("CHRUST_TEST") and not passed:
-    raise RuntimeError("Browser test failed")
-window.tabs.clear()
-del window
