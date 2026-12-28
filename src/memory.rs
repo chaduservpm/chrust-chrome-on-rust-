@@ -193,11 +193,8 @@ pub fn blocked(tab: &Bound<'_, PyAny>) -> PyResult<bool> {
     if !page.call_method0("devToolsPage")?.is_none() {
         return Ok(true);
     }
-    if !tab
-        .getattr("failure")?
-        .call_method0("isHidden")?
-        .is_truthy()?
-    {
+    let failure = tab.getattr("failure")?;
+    if !failure.is_none() && !failure.call_method0("isHidden")?.is_truthy()? {
         return Ok(true);
     }
     Ok(page

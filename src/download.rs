@@ -2,19 +2,7 @@ use pyo3::prelude::*;
 
 #[pyfunction]
 pub fn filename(s: &str) -> String {
-    let base = s.rsplit(['/', '\\']).next().unwrap_or("");
-    let clean: String = base
-        .chars()
-        .filter(|c| {
-            !c.is_control() && !matches!(*c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
-        })
-        .collect();
-    let name = clean.trim().trim_start_matches('.');
-    if name.is_empty() || name.len() > 240 {
-        "download".into()
-    } else {
-        name.into()
-    }
+    crate::download_guard::sanitize(s)
 }
 
 #[pyfunction]

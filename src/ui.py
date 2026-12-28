@@ -175,47 +175,11 @@ class Network(QDialog):
     def pick_folder(self):
         self.paths.setText(QFileDialog.getExistingDirectory(self,"chrust",self.paths.text()) or self.paths.text())
     def build(self):
-        outer=QHBoxLayout(self)
-        outer.setContentsMargins(18,18,18,18)
-        outer.setSpacing(18)
-        side=QVBoxLayout()
-        brand=QLabel("ch<span style='color:#858eff'>rust</span>")
-        brand.setObjectName("wordmark")
-        side.addWidget(brand)
-        side.addSpacing(22)
-        rail=QListWidget()
-        rail.setObjectName("rail")
-        rail.setFixedWidth(172)
-        rail.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        side.addWidget(rail)
-        outer.addLayout(side)
-        right=QVBoxLayout()
-        right.setSpacing(16)
-        self.sections=Sections(rail)
-        right.addWidget(self.sections,1)
-        outer.addLayout(right,1)
-        build_settings(self,bool(LANG))
-        passwords=QPushButton("Passwords" if LANG else "Пароли")
-        passwords.setObjectName("utility")
-        passwords.clicked.connect(self.parent().manage_passwords)
-        side.addWidget(passwords)
-        footer=QHBoxLayout()
-        save=QPushButton("Apply" if LANG else "Применить")
-        save.clicked.connect(self.apply)
-        save.setObjectName("primary")
-        cancel=QPushButton("Cancel" if LANG else "Отмена")
-        cancel.clicked.connect(self.reject)
-        footer.addStretch()
-        footer.addWidget(cancel)
-        footer.addWidget(save)
-        right.addLayout(footer)
-        def select(index):
-            cancel.setVisible(index!=1)
-            save.setText(("Done" if LANG else "Готово") if index==1 else ("Apply" if LANG else "Применить"))
-            reveal(self.sections.widget(index))
-        self.sections.currentChanged.connect(select)
-        rail.setCurrentRow(0)
-        for btn in self.findChildren(QPushButton):btn.setAutoDefault(False)
+        settings_shell(self,Sections,bool(LANG))
+    def section_changed(self,index):
+        self.cancel_button.setVisible(index!=1)
+        self.apply_button.setText(("Done" if LANG else "Готово") if index==1 else ("Apply" if LANG else "Применить"))
+        reveal(self.sections.widget(index))
     def pref(self,k,v):
         return self.store.value(k,v,type=type(v)) if self.store else v
 
@@ -256,67 +220,6 @@ class Network(QDialog):
         self.sections.setCurrentIndex(int(suggest))
         return self.exec()==QDialog.Accepted
 
-class Failure(QWidget):
-    def __init__(self, tab, browser):
-        super().__init__(tab)
-        self.hide()
-        self.setAutoFillBackground(True)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(40, 15, 40, 15)
-        layout.addStretch()
-        self.details = QLabel()
-        self.details.setTextFormat(Qt.PlainText)
-        self.details.setWordWrap(True)
-        self.details.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        layout.addWidget(self.details)
-        self.offer = QPushButton()
-        layout.addWidget(self.offer)
-        retry = QPushButton(("Retry" if LANG else "Повторить"))
-        layout.addWidget(retry)
-        dismiss = QPushButton(("Show site response" if LANG else "Показать ответ сайта"))
-        layout.addWidget(dismiss)
-        dismiss.clicked.connect(self.hide)
-        layout.addStretch()
-
-        def again():
-            tab.setUrl(self.target)
-
-        def configure():
-            if tab.browser.network.edit(True):
-                QTimer.singleShot(500, again)
-
-        retry.clicked.connect(again)
-        self.offer.clicked.connect(configure)
-
-        def changed(info):
-            state = info.status().name
-            if state == "LoadStartedStatus":
-                self.hide()
-                return
-            code = info.errorCode()
-            if state != "LoadFailedStatus" and not (state == "LoadSucceededStatus" and code in (403,451)):
-                return
-            if info.url().scheme() not in ("http", "https"):
-                return
-            self.target = info.url()
-            reason, possible = diagnosis(info.errorDomain().name, code)
-            if LANG:
-                reason = {403: "Access denied. Check sign-in and regional restrictions.", 451: "Unavailable for legal reasons.", 404: "Page not found.", -105: "Check spelling and DNS.", -106: "Check your internet connection.", -118: "Connection timed out."}.get(code, "Check the connection and site address. Do not ignore certificate warnings.")
-            match = tab.browser.domains.match(self.target)
-            text = f"Не удалось открыть {self.target.host()}\n{info.errorString()} ({code})\n\n{reason}"
-            if match:
-                text += f"\n\nВ списке AntiFilter найден домен {match}. Это не доказывает причину сбоя."
-            if possible:
-                text += ("\n\nNetwork restrictions are possible. " if LANG else "\n\nВозможна сетевая блокировка. ")
-            self.details.setText(text)
-            self.offer.setVisible(possible)
-            self.offer.setText("VPN")
-            self.setGeometry(tab.rect())
-            self.show()
-            self.raise_()
-        tab.page().loadingChanged.connect(changed)
-
-
 from PySide6.QtCore import Signal
 from shiboken6 import isValid
 
@@ -343,19 +246,7 @@ class Strip(QTabBar):
             action(self.owner,"close",idx)
             return
         if event.button()==Qt.RightButton:
-            page=self.owner.tabs.widget(idx)
-            if not page:return
-            menu=QMenu(self)
-            pin=menu.addAction("Keep active" if LANG else "Не выгружать из памяти")
-            pin.setCheckable(True)
-            pin.setChecked(page.residency.protected)
-            separate=menu.addAction("Move to new window" if LANG else "Перенести в новое окно")
-            separate.setEnabled(self.count()>1)
-            picked=menu.exec(event.globalPosition().toPoint())
-            if picked==separate and isValid(page):
-                self.owner.detach(self.owner.tabs.indexOf(page),event.globalPosition().toPoint())
-            if picked==pin and isValid(page):
-                page.residency.keep(pin.isChecked())
+            tab_menu(self,idx,event.globalPosition().toPoint(),bool(LANG))
         elif event.button()==Qt.LeftButton:
             self.press=(idx,point)
     def mouseMoveEvent(self,event):
@@ -444,6 +335,24 @@ class Tab(QWidget):
         if hasattr(self,"draft"):del self.draft
         if not self.view:self.create_web()
         self.view.setUrl(url)
+    def navigated(self):
+        self.navigation_id+=1
+        self.residency.navigated()
+    def loading_status(self,info):
+        loading_status(self,info,bool(LANG))
+    def retry_page(self):
+        if self.failure:self.setUrl(self.failure.target)
+    def error_vpn(self):
+        if self.browser.network.edit(True):self.retry_page()
+    def permission_requested(self,request):
+        if self.permission_busy:
+            request.deny()
+            return
+        self.permission_busy=True
+        try:handle_permission(self,request,bool(LANG))
+        finally:self.permission_busy=False
+    def fullscreen(self,request):
+        fullscreen_request(self,request,bool(LANG))
     def create_web(self):
         browser=self.browser
         profile=browser.engine
@@ -454,20 +363,16 @@ class Tab(QWidget):
         self.setFocusProxy(self.view)
         self.stack.addWidget(self.view)
         self.stack.setCurrentWidget(self.view)
-        self.failure=Failure(self,browser)
-        self.failure.setGeometry(self.rect())
-        self.view.loadStarted.connect(self.residency.navigated)
+        self.failure=None
+        self.navigation_id=0
+        self.permission_busy=False
+        self.page().loadingChanged.connect(self.loading_status)
+        self.page().permissionRequested.connect(self.permission_requested)
+        self.view.loadStarted.connect(self.navigated)
         self.page().findTextFinished.connect(self.search_result)
         for name in ("loadFinished","urlChanged","titleChanged","iconChanged"):
             getattr(self.view,name).connect(getattr(self,name).emit)
-        def fullscreen(req):
-            if req.toggleOn() and QMessageBox.question(self,"chrust",req.origin().host()+(" • Fullscreen?" if LANG else " • Разрешить полный экран?"))!=QMessageBox.Yes:
-                req.reject()
-                return
-            req.accept()
-            if req.toggleOn():self.browser.showFullScreen()
-            else:self.browser.showNormal()
-        self.page().fullScreenRequested.connect(fullscreen)
+        self.page().fullScreenRequested.connect(self.fullscreen)
         self.page().lifecycleStateChanged.connect(self.lifecycle)
         if self.home:
             self.home.hide()
@@ -583,7 +488,7 @@ class Tab(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if hasattr(self, "failure"):
+        if getattr(self,"failure",None):
             self.failure.setGeometry(self.rect())
             self.failure.raise_()
 
@@ -600,21 +505,13 @@ class Downloads(QDockWidget):
         ensure_downloads(self,bool(LANG))
         self.setVisible(not self.isVisible())
 
-    def choose(self, suggested):
-        net=self.parent().network
-        folder=net.folder
-        if not net.values["ask"] and Path(folder).is_dir() and not (Path(folder)/suggested).exists():return str(Path(folder)/suggested)
-        return QFileDialog.getSaveFileName(self, ("Save file" if LANG else "Сохранить файл"), str(Path(folder)/suggested))[0]
-
-    def request(self, job):
-        selected = self.choose(filename(job.suggestedFileName()))
-        if not selected:
-            job.cancel()
-            return
-        path = Path(selected)
-        job.setDownloadDirectory(str(path.parent))
-        job.setDownloadFileName(path.name)
-        status,cancel=download_row(self,job,path.name,str(path),bool(LANG))
+    def choose(self,suggested):
+        return select_download(self,suggested,bool(LANG))
+    def request(self,job):
+        target=prepare_download(self,job,bool(LANG))
+        if not target:return
+        name,path=target
+        status,cancel=download_row(self,job,name,path,bool(LANG))
         def update(*_):
             if not isValid(status) or not isValid(job):return
             if update_download(job,status,cancel,bool(LANG)):
@@ -628,6 +525,14 @@ class Downloads(QDockWidget):
 
 windows=[]
 class Browser(QMainWindow):
+    def zoom_in(self):page_control(self,"in",bool(LANG))
+    def zoom_out(self):page_control(self,"out",bool(LANG))
+    def reset_zoom(self):page_control(self,"reset",bool(LANG))
+    def toggle_mute(self):page_control(self,"mute",bool(LANG))
+    def close_tab(self,index):
+        action(self,"close",index)
+    def after_move(self,*_):
+        QTimer.singleShot(0,self.refresh)
     url = QUrl
 
     def __init__(self,root=None,empty=False):
@@ -650,55 +555,10 @@ class Browser(QMainWindow):
         self.vpn_button.setStyleSheet("color:#13b982; font-weight:700" if self.network.active else "")
         if root:self.setAttribute(Qt.WA_DeleteOnClose)
         windows.append(self)
-        QShortcut(QKeySequence("Ctrl+N"),self).activated.connect(self.new_window)
         self.find_target=None
-        QShortcut(QKeySequence("Ctrl+Shift+L"),self).activated.connect(self.fill_password)
-        for keys,slot in [("Ctrl+F",self.begin_find),("F3",self.find_next),("Shift+F3",self.find_previous),("Ctrl+Shift+M",self.free_memory)]:
-            QShortcut(QKeySequence(keys),self).activated.connect(slot)
-
         self.private=private
         self._engine=None
-        self.sweep=QTimer(self)
-        self.sweep.setInterval(5000)
-        self.sweep.setTimerType(Qt.VeryCoarseTimer)
-        self.sweep.timeout.connect(self.conserve)
-
-        self.setWindowTitle(("chrust · Private window" if LANG else "chrust · Приватное окно") if private else ("chrust" if LANG else "chrust"))
-        self.resize(1160, 780)
-        self.tabs = QTabWidget()
-        self.tabs.tabBar().hide()
-        self.strip = Strip(self)
-        self.strip.setDrawBase(False)
-        self.strip.setExpanding(False)
-        self.strip.setUsesScrollButtons(True)
-        self.strip.setTabsClosable(True)
-        self.strip.setMovable(False)
-        self.strip.currentChanged.connect(self.tabs.setCurrentIndex)
-        self.strip.tabCloseRequested.connect(lambda i: action(self, "close", i))
-        self.strip.tabMoved.connect(lambda a,b: self.tabs.tabBar().moveTab(a,b))
-        self.tabs.currentChanged.connect(self.strip.setCurrentIndex)
-        self.tabs.tabBar().tabMoved.connect(lambda *_:QTimer.singleShot(0,self.refresh))
-        top = QToolBar()
-        top.setMovable(False)
-        top.setObjectName("strip")
-        wrap=QWidget()
-        strip_layout=QHBoxLayout(wrap)
-        strip_layout.setContentsMargins(0,0,0,0)
-        strip_layout.setSpacing(4)
-        strip_layout.addWidget(self.strip)
-        top.addWidget(wrap)
-        finder=QPushButton("⌄")
-        finder.setObjectName("findTab")
-        finder.setToolTip(("Search tabs" if LANG else "Поиск по вкладкам")+"  Ctrl+Shift+A")
-        finder.setAccessibleName(finder.toolTip())
-        finder.clicked.connect(self.find_tab)
-        top.addWidget(finder)
-        QShortcut(QKeySequence("Ctrl+Shift+A"),self).activated.connect(self.find_tab)
-        self.addToolBar(top)
-        self.addToolBarBreak()
-        self.tabs.tabBar().hide()
-        self.setCentralWidget(self.tabs)
-        build_toolbar(self,strip_layout,Downloads,bool(LANG))
+        build_chrome(self,Strip,Downloads,bool(LANG))
         self.configure()
         if empty:return
         action(self, "new", -1)
@@ -725,6 +585,7 @@ class Browser(QMainWindow):
         from PySide6.QtWebEngineCore import QWebEngineProfile,QWebEnginePage,QWebEngineScript
         from PySide6.QtWebEngineWidgets import QWebEngineView
         self._engine = QWebEngineProfile(self) if self.private else QWebEngineProfile.defaultProfile()
+        self._engine.setPersistentPermissionsPolicy(QWebEngineProfile.PersistentPermissionsPolicy.AskEveryTime)
         self.network.update_engine()
         script=QWebEngineScript()
         script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)

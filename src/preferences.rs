@@ -520,3 +520,76 @@ mod tests {
         }
     }
 }
+
+#[pyfunction]
+pub fn settings_shell(
+    net: &Bound<'_, PyAny>,
+    sections_type: &Bound<'_, PyAny>,
+    en: bool,
+) -> PyResult<()> {
+    let py = net.py();
+    let widgets = py.import("PySide6.QtWidgets")?;
+    let qt = py.import("PySide6.QtCore")?.getattr("Qt")?;
+    let outer = widgets.getattr("QHBoxLayout")?.call1((net,))?;
+    outer.call_method1("setContentsMargins", (18, 18, 18, 18))?;
+    outer.call_method1("setSpacing", (18,))?;
+    let side = widgets.getattr("QVBoxLayout")?.call0()?;
+    let brand = widgets
+        .getattr("QLabel")?
+        .call1(("ch<span style='color:#858eff'>rust</span>",))?;
+    brand.call_method1("setObjectName", ("wordmark",))?;
+    side.call_method1("addWidget", (brand,))?;
+    side.call_method1("addSpacing", (18,))?;
+    let rail = widgets.getattr("QListWidget")?.call0()?;
+    rail.call_method1("setObjectName", ("rail",))?;
+    rail.call_method1("setFixedWidth", (178,))?;
+    rail.call_method1(
+        "setHorizontalScrollBarPolicy",
+        (qt.getattr("ScrollBarAlwaysOff")?,),
+    )?;
+    side.call_method1("addWidget", (&rail,))?;
+    outer.call_method1("addLayout", (&side,))?;
+    let right = widgets.getattr("QVBoxLayout")?.call0()?;
+    right.call_method1("setSpacing", (16,))?;
+    let sections = sections_type.call1((&rail,))?;
+    net.setattr("sections", &sections)?;
+    right.call_method1("addWidget", (&sections, 1))?;
+    outer.call_method1("addLayout", (&right, 1))?;
+    build_settings(net, en)?;
+    let owner = net.call_method0("parent")?;
+    let button = widgets.getattr("QPushButton")?;
+    for (handler, ru, eng) in [
+        ("manage_passwords", "Пароли", "Passwords"),
+        ("free_memory", "Освободить память", "Free memory"),
+    ] {
+        let item = button.call1((if en { eng } else { ru },))?;
+        item.call_method1("setObjectName", ("utility",))?;
+        item.getattr("clicked")?
+            .call_method1("connect", (owner.getattr(handler)?,))?;
+        side.call_method1("addWidget", (item,))?;
+    }
+    let footer = widgets.getattr("QHBoxLayout")?.call0()?;
+    footer.call_method0("addStretch")?;
+    for (field, handler, ru, eng) in [
+        ("cancel_button", "reject", "Отмена", "Cancel"),
+        ("apply_button", "apply", "Применить", "Apply"),
+    ] {
+        let item = button.call1((if en { eng } else { ru },))?;
+        if handler == "apply" {
+            item.call_method1("setObjectName", ("primary",))?;
+        }
+        item.getattr("clicked")?
+            .call_method1("connect", (net.getattr(handler)?,))?;
+        footer.call_method1("addWidget", (&item,))?;
+        net.setattr(field, item)?;
+    }
+    right.call_method1("addLayout", (footer,))?;
+    sections
+        .getattr("currentChanged")?
+        .call_method1("connect", (net.getattr("section_changed")?,))?;
+    rail.call_method1("setCurrentRow", (0,))?;
+    for item in net.call_method1("findChildren", (button,))?.try_iter()? {
+        item?.call_method1("setAutoDefault", (false,))?;
+    }
+    Ok(())
+}

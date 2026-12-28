@@ -22,6 +22,7 @@ pub fn theme(dark: bool) -> String {
     QMainWindow, QDialog, QWidget#home, QMenu, QAbstractItemView, QDockWidget {{
         background:{bg}; color:{fg}; font-size:14px; }}
     QWidget#home {{background:qradialgradient(cx:0.5,cy:0.42,radius:0.65,fx:0.5,fy:0.42,stop:0 {halo},stop:0.88 {chrome},stop:1 {chrome})}}
+    QWidget#networkError {{background:{bg};}} QLabel#errorTitle {{color:{fg};font-size:24px;font-weight:600;}}
     QLabel, QCheckBox, QGroupBox {{ color:{fg}; font-size:14px; }}
     QToolBar QPushButton#vpnChip {{background:{field};font-size:12px;font-weight:600;color:{accent};padding:0 6px;border-radius:16px}}
     QToolBar QPushButton#vpnChip:hover {{background:{hover}}}

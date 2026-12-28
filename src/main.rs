@@ -1,6 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod activation;
 mod download;
+mod download_guard;
 mod home;
 mod launchpad;
 mod library;
@@ -10,6 +11,8 @@ mod password_csv;
 mod passwords;
 mod preferences;
 mod profile;
+mod security;
+mod shell;
 mod tabs;
 mod theme;
 mod toolbar;
@@ -170,6 +173,33 @@ fn main() -> PyResult<()> {
     std::env::set_current_dir(std::env::current_exe()?.parent().unwrap())?;
     Python::with_gil(|py| {
         let globals = PyDict::new(py);
+        globals.set_item("tab_menu", wrap_pyfunction!(shell::tab_menu, py)?)?;
+        globals.set_item("page_control", wrap_pyfunction!(shell::page_control, py)?)?;
+        globals.set_item(
+            "prepare_download",
+            wrap_pyfunction!(download_guard::prepare_download, py)?,
+        )?;
+        globals.set_item(
+            "select_download",
+            wrap_pyfunction!(download_guard::select_download, py)?,
+        )?;
+        globals.set_item(
+            "settings_shell",
+            wrap_pyfunction!(preferences::settings_shell, py)?,
+        )?;
+        globals.set_item(
+            "loading_status",
+            wrap_pyfunction!(network::loading_status, py)?,
+        )?;
+        globals.set_item(
+            "fullscreen_request",
+            wrap_pyfunction!(security::fullscreen_request, py)?,
+        )?;
+        globals.set_item(
+            "handle_permission",
+            wrap_pyfunction!(security::handle_permission, py)?,
+        )?;
+        globals.set_item("build_chrome", wrap_pyfunction!(shell::build_chrome, py)?)?;
         globals.set_item("PasswordBook", py.get_type::<passwords::PasswordBook>())?;
         globals.set_item("load_passwords", wrap_pyfunction!(load_passwords, py)?)?;
         globals.set_item(
