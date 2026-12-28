@@ -1,0 +1,21 @@
+name: Publish Windows setup
+on:
+  push:
+    branches: [verify-chrust-0700]
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          cat setup.?? > chrust-0.70.0-Setup-x64.exe
+          echo "0de99d8a623429e6322a164fd1f84227d7547c26645104db4073ee71372426db  chrust-0.70.0-Setup-x64.exe" | sha256sum -c
+          gh release create v0.70.0 chrust-0.70.0-Setup-x64.exe --target 56f29f15c842de1120cecbd4b0e0fb6bc93348bb --prerelease --title "chrust 0.70.0 · Windows x64" --notes "Поиск на странице Ctrl+F, выгрузка фоновых страниц Ctrl+Shift+M, адаптация к доступной RAM и перенос профиля. Закройте браузер перед обновлением. Без тестирования. Экспериментальная сборка без цифровой подписи. SHA-256 — 0de99d8a623429e6322a164fd1f84227d7547c26645104db4073ee71372426db"
+        env:
+          GH_TOKEN: ${{ github.token }}
