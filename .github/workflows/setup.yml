@@ -1,0 +1,37 @@
+name: Refresh chrust Windows installer
+on:
+  push:
+    branches: [refresh-copy-100]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          file=chrust-1.0.0-Setup-x64.exe
+          base="repos/$GITHUB_REPOSITORY/releases"
+          test "$(gh api "$base/tags/v1.0.0" --jq .id)" = 500359794
+          test "$(gh api "$base/assets/959385937" --jq .name)" = "$file"
+          cat setup.?? > updated.exe
+          echo "05dfadaa48957b5f810bc4e5ad99249992dc52a5dfad73b11221cce6d3479646  updated.exe" | sha256sum -c
+          gh release upload v1.0.0 updated.exe
+          new=$(gh api "$base/500359794/assets" --jq '.[]|select(.name=="updated.exe")|.id')
+          test "$(gh api "$base/assets/$new" --jq .digest)" = sha256:05dfadaa48957b5f810bc4e5ad99249992dc52a5dfad73b11221cce6d3479646
+          gh api -X PATCH "$base/assets/959385937" -f name=previous.exe --silent
+          if ! gh api -X PATCH "$base/assets/$new" -f name="$file" --silent; then
+            gh api -X PATCH "$base/assets/959385937" -f name="$file" --silent
+            exit 1
+          fi
+          gh release edit v1.0.0 --notes "Копирование логина и пароля с автоочисткой через 30 секунд. Оптимизированы переключение вкладок, фоновые проверки и подсказки входа. Windows Hello при просмотре, заполнении, экспорте, замене и удалении паролей. Пароль скрывается через 5 минут бездействия. Требуется поддержка Windows Hello для настольных приложений. Закройте браузер перед установкой. Сборка без тестирования и цифровой подписи. Используйте тестовые данные.
+
+          [Исходники этой сборки](https://github.com/$GITHUB_REPOSITORY/tree/8b2dc6470caef78a39eb08f522dbf1121203521a). Автоматические архивы тега относятся к первоначальной версии 1.0.0.
+
+          SHA-256 — 05dfadaa48957b5f810bc4e5ad99249992dc52a5dfad73b11221cce6d3479646"
+          gh api -X DELETE "$base/assets/959385937" --silent
+        env:
+          GH_TOKEN: ${{ github.token }}
