@@ -1,0 +1,21 @@
+name: Publish Windows setup
+on:
+  push:
+    branches: [verify-chrust-0500]
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          cat setup.?? > chrust-0.50.0-Setup-x64.exe
+          echo "c926e8b47708fb250e72ecf23c21cbec10bf22a6bc18103105d948952f0190fc  chrust-0.50.0-Setup-x64.exe" | sha256sum -c
+          gh release create v0.50.0 chrust-0.50.0-Setup-x64.exe --target 648545261e7915442412ac54d8d430e3fa1264cc --prerelease --title "chrust 0.50.0 · Windows x64" --notes "Новая стартовая страница, значки сайтов, обновлённое меню и поиск по вкладкам во всех окнах через Ctrl+Shift+A. Бот 0.14 остаётся совместимым. Без тестирования. Закройте chrust перед установкой. Экспериментальная сборка без цифровой подписи. SHA-256 — c926e8b47708fb250e72ecf23c21cbec10bf22a6bc18103105d948952f0190fc"
+        env:
+          GH_TOKEN: ${{ github.token }}
