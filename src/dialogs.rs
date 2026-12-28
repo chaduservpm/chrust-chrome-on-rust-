@@ -40,7 +40,7 @@ pub fn vault_message(reason: &str, en: bool) -> String {
             "Vault changed. Reopen the manager.",
         ),
         "verification" => (
-            "Windows не подтвердила личность. Проверьте настройку Windows Hello и повторите попытку.",
+            "Не удалось подтвердить вход. В Windows 11 откройте «Параметры → Учётные записи → Варианты входа» и настройте Windows Hello. При отмене доступ остаётся закрытым.",
             "Verification failed or canceled. Check Windows Hello settings and try again.",
         ),
         "vault" => (

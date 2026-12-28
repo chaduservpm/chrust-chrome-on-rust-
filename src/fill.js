@@ -1,4 +1,4 @@
-([site, user, secret]) => {
+([site, user, secret, prefix]) => {
     if (window !== top || !isSecureContext || location.origin !== site ||
         location.protocol !== "https:" || document.visibilityState !== "visible") return false;
     const visible = el => {
@@ -21,13 +21,17 @@
         visible(el) && (el.compareDocumentPosition(pass)&Node.DOCUMENT_POSITION_FOLLOWING));
     const name=names.find(el=>el.autocomplete.includes("username")) || (names.length===1?names[0]:null);
     if (names.length && !name) return false;
-    if (name && name.value && name.value !== user) return false;
+    if (prefix != null) {
+        if (!name || name !== globalThis.__chrustLoginInput || name.value !== prefix) return false;
+        delete globalThis.__chrustLoginInput;
+    } else if (name && name.value && !user.toLowerCase().startsWith(name.value.toLowerCase())) return false;
     const write=(el,value)=>{
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,value);
         el.dispatchEvent(new Event("input",{bubbles:true}));
         el.dispatchEvent(new Event("change",{bubbles:true}));
     };
-    if (name && user && !name.value) write(name,user);
+    if (name && user && name.value !== user) write(name,user);
+    if (name && (!visible(name) || name.form !== form || name.value !== user)) return false;
     if (!safe() || pass.type!=="password" || pass.value) return false;
     write(pass,secret);
     return true;

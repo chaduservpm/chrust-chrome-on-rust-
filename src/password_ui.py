@@ -46,10 +46,10 @@ def verify_windows(owner,purpose):
         timer.stop()
 
 
-def password_manager(browser,fill=False):
+def password_manager(browser,fill=False,suggestion=None):
     def tr(ru,en):return en if LANG else ru
     title=tr("Менеджер паролей","Password manager")
-    def notice(text):QMessageBox.information(browser,title,text)
+    def notice(text):QMessageBox.information(QApplication.activeModalWidget() or browser,title,text)
     if os.name!="nt" or browser.private:
         return notice(tr("Открой обычное окно chrust в Windows.","Open a regular chrust window on Windows."))
     page=browser.tabs.currentWidget()
@@ -66,13 +66,22 @@ def password_manager(browser,fill=False):
         options=[(idx,user or tr("Без логина","No username")) for idx,host,user,name in book.entries() if host==origin]
         if not options:return notice(tr("Для этого сайта нет паролей. Основное меню → Менеджер паролей.","No passwords for this site. Open Menu → Password manager."))
         labels=[f"{n+1}   {user}" for n,(_,user) in enumerate(options)]
-        label,ok=QInputDialog.getItem(browser,title,tr("Заполнить на ","Fill on ")+origin,labels,0,False)
-        if not ok or not isValid(page) or browser.tabs.currentWidget()!=page or page.page().isLoading():return
+        prefix=None
+        if suggestion:
+            site,username,prefix=suggestion
+            if site!=origin:return
+            index=next((i for i,user in options if user==username),None)
+            if index is None:return
+        else:
+            label,ok=QInputDialog.getItem(browser,title,tr("Заполнить на ","Fill on ")+origin,labels,0,False)
+            if not ok:return
+            index=options[labels.index(label)][0]
+        if not isValid(page) or browser.tabs.currentWidget()!=page or page.page().isLoading():return
         try:
             navigation=page.navigation_id
             proof=verify_windows(browser,"fill")
             if not isValid(page) or browser.tabs.currentWidget()!=page or page.navigation_id!=navigation or page.page().isLoading():return
-            script=book.fill_script(options[labels.index(label)][0],bytes(page.url().toEncoded()).decode("ascii"),proof)
+            script=book.fill_script(index,bytes(page.url().toEncoded()).decode("ascii"),proof,prefix)
             def done(result):
                 if isValid(browser) and browser.tabs.currentWidget()==page:
                     browser.statusBar().showMessage(tr("Данные заполнены","Filled") if result is True else tr("Нет подходящей формы. Проверь адрес и очисти поля.","No suitable form. Check the address and clear the fields."),4000)
@@ -115,7 +124,8 @@ def password_manager(browser,fill=False):
     def show_login(item):
         index=item.data(Qt.UserRole)
         try:
-            secret=book.reveal_password(index,verify_windows(dialog,"view"))
+            proof=verify_windows(dialog,"view")
+            secret=book.reveal_password(index,proof)
         except Exception as exc:return failure(exc)
         popup=SecretDialog(dialog)
         popup.setWindowTitle(tr("Сохранённый пароль","Saved password"))
@@ -147,11 +157,21 @@ def password_manager(browser,fill=False):
             app.applicationStateChanged.disconnect(hide_secret)
             field.clear()
             popup.deleteLater()
-    listing.itemClicked.connect(show_login)
+    def open_selected(*_):
+        item=listing.currentItem()
+        if item is not None:show_login(item)
+    listing.itemClicked.connect(open_selected)
     enter=QShortcut(QKeySequence("Return"),listing)
     enter.setContext(Qt.WidgetShortcut)
     enter.activated.connect(lambda:show_login(listing.currentItem()) if listing.currentItem() else None)
     export,remove=vault_buttons(tools,add,import_csv,export_csv,delete,bool(LANG))
+    show=QPushButton(tr("Показать пароль","Show password"))
+    show.setObjectName("primary")
+    show.setAutoDefault(False)
+    show.setEnabled(False)
+    show.clicked.connect(open_selected)
+    dialog.layout().insertWidget(dialog.layout().count()-1,show)
+    listing.currentRowChanged.connect(lambda i:show.setEnabled(i>=0))
     listing.currentRowChanged.connect(lambda i:remove.setEnabled(i>=0))
     search.textChanged.connect(refresh)
     refresh()

@@ -224,6 +224,7 @@ class Tab(QWidget):
         self.view.setUrl(url)
     def navigated(self):
         self.navigation_id+=1
+        if self.browser.hints and self.browser.tabs.currentWidget()==self:self.browser.hints.dismiss()
         self.residency.navigated()
     def loading_status(self,info):
         loading_status(self,info,bool(LANG))
@@ -371,6 +372,82 @@ class Downloads(QDockWidget):
         job.accept()
 
 windows=[]
+from PySide6.QtCore import QObject,QEvent
+
+class LoginHints(QObject):
+    def __init__(self,owner):
+        super().__init__(owner)
+        self.owner=owner
+        self.serial=0
+        self.bar=None
+        self.wait=QTimer(self)
+        self.wait.setSingleShot(True)
+        self.wait.timeout.connect(self.query)
+        owner.tabs.currentChanged.connect(self.dismiss)
+        app.installEventFilter(self)
+
+    def dismiss(self,*_):
+        self.serial+=1
+        self.wait.stop()
+        if self.bar:
+            self.bar.hide()
+            self.owner.removeToolBar(self.bar)
+            self.bar.deleteLater()
+            self.bar=None
+
+    def eventFilter(self,obj,event):
+        kind=event.type()
+        if kind not in (QEvent.KeyRelease,QEvent.InputMethod,QEvent.MouseButtonPress):return False
+        if not self.owner.isActiveWindow() or not isinstance(obj,QWidget):return False
+        if self.bar and (obj==self.bar or self.bar.isAncestorOf(obj)):return False
+        self.dismiss()
+        if kind==QEvent.MouseButtonPress:return False
+        tab=self.owner.tabs.currentWidget()
+        if not tab or not tab.view or not (tab.view==obj or tab.view.isAncestorOf(obj)):return False
+        if kind==QEvent.KeyRelease and event.key() in (Qt.Key_Escape,Qt.Key_Return,Qt.Key_Enter):return False
+        if tab.url().scheme()=="https" and (PROFILE_FOLDER/"passwords.dpapi").is_file():self.wait.start(220)
+        return False
+
+    def current(self,tab,serial,nav):
+        return (isValid(self) and isValid(tab) and self.serial==serial and
+                self.owner.isActiveWindow() and self.owner.tabs.currentWidget()==tab and
+                tab.navigation_id==nav and not tab.page().isLoading())
+
+    def query(self):
+        tab=self.owner.tabs.currentWidget()
+        if not tab or not tab.view:return
+        serial,nav=self.serial,tab.navigation_id
+        def ready(prefix):
+            if not isinstance(prefix,str) or not prefix or not self.current(tab,serial,nav):return
+            site=PasswordBook.current_origin(bytes(tab.url().toEncoded()).decode("ascii"))
+            try:users=PasswordBook(PROFILE_FOLDER).suggestions(site,prefix)
+            except Exception:return
+            if not users:return
+            bar=self.bar=QToolBar(self.owner)
+            bar.setMovable(False)
+            bar.setObjectName("findBar")
+            label=QLabel(("Sign in · " if LANG else "Войти · ")+site)
+            label.setTextFormat(Qt.PlainText)
+            bar.addWidget(label)
+            def pick(user):
+                if not self.current(tab,serial,nav):return
+                self.dismiss()
+                load_passwords(globals())
+                password_manager(self.owner,True,(site,user,prefix))
+            for user in users:
+                button=QPushButton(user.replace("&","&&"))
+                button.setMaximumWidth(260)
+                button.setFocusPolicy(Qt.NoFocus)
+                button.clicked.connect(lambda checked=False,u=user:pick(u))
+                bar.addWidget(button)
+            close=QPushButton("×")
+            close.clicked.connect(self.dismiss)
+            bar.addWidget(close)
+            self.owner.addToolBarBreak()
+            self.owner.addToolBar(bar)
+            bar.show()
+        tab.page().runJavaScript(LOGIN_HINT,1,ready)
+
 class Browser(QMainWindow):
     def zoom_in(self):page_control(self,"in",bool(LANG))
     def zoom_out(self):page_control(self,"out",bool(LANG))
@@ -406,6 +483,7 @@ class Browser(QMainWindow):
         self.private=private
         self._engine=None
         build_chrome(self,Strip,Downloads,bool(LANG))
+        self.hints=LoginHints(self) if os.name=="nt" and not private else None
         self.configure()
         if empty:return
         action(self, "new", -1)

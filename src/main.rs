@@ -182,6 +182,7 @@ fn main() -> PyResult<()> {
     std::env::set_current_dir(std::env::current_exe()?.parent().unwrap())?;
     Python::with_gil(|py| {
         let globals = PyDict::new(py);
+        globals.set_item("LOGIN_HINT", include_str!("login_hint.js"))?;
         globals.set_item("Consent", py.get_type::<consent::Consent>())?;
         globals.set_item(
             "apply_settings",

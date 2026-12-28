@@ -188,6 +188,24 @@ impl PasswordBook {
         let login = self.records.get(index).ok_or_else(|| error("changed"))?;
         Ok(login.password.clone())
     }
+    fn suggestions(&self, site: &str, prefix: &str) -> Vec<String> {
+        if prefix.is_empty() || !site.starts_with("https://") {
+            return Vec::new();
+        }
+        let key = prefix.to_lowercase();
+        let mut names = self
+            .records
+            .iter()
+            .filter(|entry| {
+                entry.username.to_lowercase().starts_with(&key)
+                    && origin(&entry.url).as_deref() == Ok(site)
+            })
+            .map(|entry| entry.username.clone())
+            .collect::<Vec<_>>();
+        names.sort_by_key(|user| (user.to_lowercase() != key, user.len()));
+        names.truncate(4);
+        names
+    }
     fn entries(&self) -> PyResult<Vec<(usize, String, String, String)>> {
         self.records
             .iter()
@@ -299,11 +317,13 @@ impl PasswordBook {
         }
         Ok(())
     }
+    #[pyo3(signature=(index,current,proof,prefix=None))]
     fn fill_script(
         &self,
         index: usize,
         current: &str,
         mut proof: PyRefMut<'_, Consent>,
+        prefix: Option<String>,
     ) -> PyResult<String> {
         proof.consume("fill")?;
         let item = self.records.get(index).ok_or_else(|| error("changed"))?;
@@ -314,7 +334,17 @@ impl PasswordBook {
         if item.password.contains(['\n', '\r']) {
             return Err(error("field"));
         }
-        let args = serde_json::to_string(&(&site, &item.username, &item.password))
+        if let Some(part) = prefix.as_ref() {
+            if part.is_empty()
+                || !item
+                    .username
+                    .to_lowercase()
+                    .starts_with(&part.to_lowercase())
+            {
+                return Err(error("site"));
+            }
+        }
+        let args = serde_json::to_string(&(&site, &item.username, &item.password, prefix))
             .map_err(|_| error("vault"))?;
         Ok(format!("({})({args})", include_str!("fill.js")))
     }
