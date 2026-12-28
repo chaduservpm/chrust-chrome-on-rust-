@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
 
 
 from PySide6.QtCore import QSettings
-from PySide6.QtNetwork import QNetworkProxy
 from PySide6.QtWidgets import QDialog, QCheckBox
 from PySide6.QtWidgets import QSizePolicy
 from PySide6.QtWidgets import QComboBox, QTabBar, QFormLayout, QSpinBox
@@ -107,9 +106,7 @@ class Network(QDialog):
         super().__init__(browser)
         self.setWindowTitle(("Settings" if LANG else "Настройки"))
         self.resize(800, 640)
-        from PySide6.QtNetwork import QNetworkProxyFactory
-        QNetworkProxyFactory.setUseSystemConfiguration(False)
-        QNetworkProxy.setApplicationProxy(QNetworkProxy(QNetworkProxy.NoProxy))
+        direct_connection()
         self.store = QSettings(str(folder/"network.ini"), QSettings.IniFormat) if folder else None
         self.active = False
         self.raw = ""
@@ -125,13 +122,10 @@ class Network(QDialog):
         load_vpn(globals())
         vpn_tab(self,LANG)
     def data_buttons(self,group):
-        row=QHBoxLayout()
-        for ru,en,fn in [("Кэш","Cache",lambda:self.parent().engine.clearHttpCache()),("Cookies","Cookies",lambda:self.parent().engine.cookieStore().deleteAllCookies()),("История","History",self.parent().clear)]:
-            label=en if LANG else ru
-            btn=QPushButton(label)
-            btn.clicked.connect(lambda _,f=fn,t=label: f() if t in ("History","История") or QMessageBox.question(self,"chrust",("Clear " if LANG else "Удалить ")+t+"?")==QMessageBox.Yes else None)
-            row.addWidget(btn)
-        group.addLayout(row)
+        data_controls(self,group,bool(LANG))
+    def clear_cache(self):clear_data(self,self.parent(),"cache",bool(LANG))
+    def clear_cookies(self):clear_data(self,self.parent(),"cookies",bool(LANG))
+    def clear_history(self):clear_data(self,self.parent(),"history",bool(LANG))
     def pick_folder(self):
         self.paths.setText(QFileDialog.getExistingDirectory(self,"chrust",self.paths.text()) or self.paths.text())
     def build(self):
@@ -148,31 +142,9 @@ class Network(QDialog):
         apply_engine(self,p)
         p.cookieStore().setCookieFilter(lambda req,block=self.values["third"]: not (block and req.thirdParty))
     def route(self,enabled,raw):
-        from PySide6.QtNetwork import QNetworkProxyFactory
-        QNetworkProxyFactory.setUseSystemConfiguration(False)
-        proxy=QNetworkProxy(QNetworkProxy.NoProxy)
-        if enabled:
-            assert raw.startswith("socks5://127.0.0.1:")
-            proxy=QNetworkProxy(QNetworkProxy.Socks5Proxy,"127.0.0.1",int(raw.rsplit(":",1)[1]))
-        QNetworkProxy.setApplicationProxy(proxy)
-        self.active,self.raw=enabled,raw
-        for w in windows:w.vpn_button.setStyleSheet("color:#13b982; font-weight:700" if enabled else "")
-        if self.parent()._engine is None:return
-        self.probe=QWebEnginePage(self.parent().engine,self)
-        self.probe.loadFinished.connect(self.probe.deleteLater)
-        self.probe.setUrl(QUrl("http://127.0.0.1:0/"))
+        change_route(self,windows,enabled,raw)
     def apply(self):
-        if self.sections.currentIndex()==1:
-            self.accept()
-            return
-        if not commit_form(self):
-            QMessageBox.warning(self,"chrust","Invalid URL" if LANG else "Проверь адрес страницы запуска")
-            return
-        if self.parent()._engine is not None:self.update_engine()
-        for w in windows:
-            w.configure()
-            w.selection(w.tabs.currentIndex())
-        self.accept()
+        apply_settings(self,windows,bool(LANG))
     def edit(self,suggest=False):
         if self.sections is None:self.build()
         caption(self,self.dark)
@@ -551,9 +523,7 @@ class Browser(QMainWindow):
         d.deleteLater()
 
     def clear(self):
-        if QMessageBox.question(self, ("chrust" if LANG else "chrust"), ("Delete history and the previous session?" if LANG else "Удалить историю и список прошлого сеанса?")) == QMessageBox.Yes:
-            self.closed_tabs.clear()
-            self.save(self.data.clear_history)
+        clear_data(self,self,"history",bool(LANG))
 
     def closeEvent(self, event):
         urls = [self.tabs.widget(i).url().toString() for i in range(self.tabs.count())]

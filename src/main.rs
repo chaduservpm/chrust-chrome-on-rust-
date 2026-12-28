@@ -19,6 +19,7 @@ mod preferences;
 mod profile;
 mod quick;
 mod security;
+mod settings_actions;
 mod shell;
 mod tabs;
 mod theme;
@@ -180,6 +181,26 @@ fn main() -> PyResult<()> {
     std::env::set_current_dir(std::env::current_exe()?.parent().unwrap())?;
     Python::with_gil(|py| {
         let globals = PyDict::new(py);
+        globals.set_item(
+            "apply_settings",
+            wrap_pyfunction!(settings_actions::apply_settings, py)?,
+        )?;
+        globals.set_item(
+            "clear_data",
+            wrap_pyfunction!(settings_actions::clear_data, py)?,
+        )?;
+        globals.set_item(
+            "data_controls",
+            wrap_pyfunction!(settings_actions::data_controls, py)?,
+        )?;
+        globals.set_item(
+            "change_route",
+            wrap_pyfunction!(settings_actions::change_route, py)?,
+        )?;
+        globals.set_item(
+            "direct_connection",
+            wrap_pyfunction!(settings_actions::direct_connection, py)?,
+        )?;
         globals.set_item(
             "page_lifecycle",
             wrap_pyfunction!(page_events::page_lifecycle, py)?,
