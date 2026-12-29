@@ -52,7 +52,7 @@ pub fn render_links(tab: &Bound<'_, PyAny>, en: bool) -> PyResult<()> {
     let gui = py.import("PySide6.QtGui")?;
     let core = py.import("PySide6.QtCore")?;
     let qt = core.getattr("Qt")?;
-    let button = py.import("PySide6.QtWidgets")?.getattr("QToolButton")?;
+    let button = tab.getattr("tile_type")?;
     let size = core.getattr("QSize")?.call1((28, 28))?;
     let links = net.getattr("quick")?;
     let count = links.len()?;

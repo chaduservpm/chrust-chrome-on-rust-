@@ -67,13 +67,77 @@ def reveal(panel):
     if panel:fade(panel,lambda:panel.setGraphicsEffect(None))
 
 from PySide6.QtGui import QRadialGradient,QLinearGradient,QPainterPath
-from PySide6.QtCore import QPointF
+from PySide6.QtCore import QPointF,QEasingCurve,QPropertyAnimation
+from PySide6.QtWidgets import QToolButton,QGraphicsOpacityEffect
+
+class GlassTile(QToolButton):
+    def __init__(self):
+        super().__init__()
+        self.light=0.
+        self.tween=None
+
+    def animate(self,end):
+        if os.getenv("CHRUST_REDUCED_MOTION"):return
+        if self.tween is None:
+            self.tween=QVariantAnimation(self)
+            self.tween.setEasingCurve(QEasingCurve.OutCubic)
+            self.tween.valueChanged.connect(self.intensity)
+        self.tween.stop()
+        self.tween.setDuration(270 if end else 185)
+        self.tween.setStartValue(self.light)
+        self.tween.setEndValue(end)
+        self.tween.start()
+
+    def intensity(self,value):
+        self.light=value
+        self.update()
+
+    def enterEvent(self,event):
+        super().enterEvent(event)
+        self.animate(1.)
+
+    def leaveEvent(self,event):
+        super().leaveEvent(event)
+        self.animate(0.)
+
+    def paintEvent(self,event):
+        super().paintEvent(event)
+        t=self.light
+        if t<=0.:return
+        p=QPainter(self)
+        try:
+            p.setRenderHint(QPainter.Antialiasing)
+            shape=QPainterPath()
+            shape.addRoundedRect(QRectF(self.rect()).adjusted(1,1,-1,-1),20,20)
+            p.setClipPath(shape)
+            shine=QRadialGradient(QPointF(self.width()*(.13+.62*t),1),self.width()*.72)
+            shine.setColorAt(0,QColor(232,250,255,int(115*t)))
+            shine.setColorAt(1,QColor(162,185,255,0))
+            p.fillPath(shape,shine)
+            p.setPen(QPen(QColor(246,254,255,int(205*t)),1.6))
+            p.drawPath(shape)
+        finally:p.end()
+
 
 class GlassHome(QWidget):
     def __init__(self,tab):
         super().__init__(tab)
         self.setAttribute(Qt.WA_OpaquePaintEvent)
         self.brushes=None
+        self.swell=1.
+        if not os.getenv("CHRUST_REDUCED_MOTION"):
+            self.swell=0.
+            self.intro=QVariantAnimation(self)
+            self.intro.setDuration(640)
+            self.intro.setStartValue(0.)
+            self.intro.setEndValue(1.)
+            self.intro.setEasingCurve(QEasingCurve.OutCubic)
+            self.intro.valueChanged.connect(self.flow)
+            self.intro.start()
+
+    def flow(self,value):
+        self.swell=value
+        self.update(0,int(self.height()*.39),self.width(),int(self.height()*.61)+2)
 
     def backdrop(self,dark):
         sky=QLinearGradient(0,0,1,1)
@@ -107,11 +171,24 @@ class GlassHome(QWidget):
             p.setPen(edge)
             p.setBrush(QColor(255,255,255,8 if dark else 46))
             arc=QPainterPath(QPointF(-.05,.72))
-            arc.cubicTo(.26,.26,.68,1.30,1.06,.40)
+            delta=(1.-self.swell)*.14
+            arc.cubicTo(.26,.26+delta,.68,1.30-delta,1.06,.40+delta)
             arc.lineTo(1.06,1.1)
             arc.lineTo(-.05,1.1)
             arc.closeSubpath()
             p.drawPath(arc)
+            ribbon=QPainterPath(QPointF(-.05,.72))
+            ribbon.cubicTo(.26,.26+delta,.68,1.30-delta,1.06,.40+delta)
+            ribbon.cubicTo(.70,1.43-delta,.31,.24+delta,-.05,.72)
+            glint=QLinearGradient(0,.68,1,.76)
+            for x,a in [(0,0),(.18,55),(.39,2),(.70,40),(.91,85),(1,0)]:
+                glint.setColorAt(x,QColor(221,246,255,a if dark else min(240,a*3)))
+            p.fillPath(ribbon,glint)
+            p.setClipPath(arc)
+            gleam=QRadialGradient(QPointF(.1+.78*self.swell,.78),.30)
+            gleam.setColorAt(0,QColor(109,207,255,36 if dark else 49))
+            gleam.setColorAt(1,QColor(134,126,255,0))
+            p.fillPath(arc,gleam)
         finally:p.end()
 
 class SearchBar(QLineEdit):
@@ -253,6 +330,7 @@ class Strip(QTabBar):
         super().keyPressEvent(event)
 
 class Tab(QWidget):
+    tile_type=GlassTile
     loadFinished=Signal(bool)
     urlChanged=Signal(QUrl)
     iconChanged=Signal(QIcon)
@@ -659,10 +737,22 @@ class Browser(QMainWindow):
         note.move(max(0,(tab.width()-note.width())//2),24)
         note.show()
         note.raise_()
-        timer=QTimer(note)
-        timer.setSingleShot(True)
-        timer.timeout.connect(note.hide)
-        timer.start(2900)
+        if os.getenv("CHRUST_REDUCED_MOTION"):
+            timer=QTimer(note)
+            timer.setSingleShot(True)
+            timer.timeout.connect(note.hide)
+            timer.start(2900)
+        else:
+            effect=QGraphicsOpacityEffect(note)
+            note.setGraphicsEffect(effect)
+            motion=QPropertyAnimation(effect,b"opacity",note)
+            motion.setDuration(2900)
+            motion.setStartValue(0.)
+            motion.setKeyValueAt(.06,1.)
+            motion.setKeyValueAt(.88,1.)
+            motion.setEndValue(0.)
+            motion.finished.connect(note.hide)
+            motion.start()
 
     def restore_screen(self,tab):
         if self.screen_tab is not tab:return
