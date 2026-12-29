@@ -1,0 +1,37 @@
+name: Refresh chrust Windows installer
+on:
+  push:
+    branches: [refresh-glass-100]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          file=chrust-1.0.0-Setup-x64.exe
+          base="repos/$GITHUB_REPOSITORY/releases"
+          test "$(gh api "$base/tags/v1.0.0" --jq .id)" = 500359794
+          test "$(gh api "$base/assets/959447104" --jq .name)" = "$file"
+          cat setup.?? > updated.exe
+          echo "b12973e9b9b2b30048d1e42911eeeb105d2320352b612b0cbc9fd0e7e34fb23a  updated.exe" | sha256sum -c
+          gh release upload v1.0.0 updated.exe
+          new=$(gh api "$base/500359794/assets" --jq '.[]|select(.name=="updated.exe")|.id')
+          test "$(gh api "$base/assets/$new" --jq .digest)" = sha256:b12973e9b9b2b30048d1e42911eeeb105d2320352b612b0cbc9fd0e7e34fb23a
+          gh api -X PATCH "$base/assets/959447104" -f name=previous.exe --silent
+          if ! gh api -X PATCH "$base/assets/$new" -f name="$file" --silent; then
+            gh api -X PATCH "$base/assets/959447104" -f name="$file" --silent
+            exit 1
+          fi
+          gh release edit v1.0.0 --notes "Полноэкранный режим без запроса, выход по Esc или F11, оформление Liquid Glass. Копирование логина и пароля с автоочисткой через 30 секунд. Оптимизированы переключение вкладок, фоновые проверки и подсказки входа. Windows Hello при просмотре, заполнении, экспорте, замене и удалении паролей. Пароль скрывается через 5 минут бездействия. Требуется поддержка Windows Hello для настольных приложений. Закройте браузер перед установкой. Сборка без тестирования и цифровой подписи. Используйте тестовые данные.
+
+          [Исходники этой сборки](https://github.com/$GITHUB_REPOSITORY/tree/47f8cdd9cbf68b567c5176c1b8b4ff1d0a308221). Автоматические архивы тега относятся к первоначальной версии 1.0.0.
+
+          SHA-256 — b12973e9b9b2b30048d1e42911eeeb105d2320352b612b0cbc9fd0e7e34fb23a"
+          gh api -X DELETE "$base/assets/959447104" --silent
+        env:
+          GH_TOKEN: ${{ github.token }}
