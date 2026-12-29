@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from PySide6.QtWidgets import QMenu, QMessageBox
+from PySide6.QtWidgets import QMenu, QMessageBox, QStatusBar
 from PySide6.QtCore import QUrl, QTimer
 from PySide6.QtGui import QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication, QMainWindow, QTabWidget,
@@ -65,6 +65,54 @@ def caption(widget, dark):
 
 def reveal(panel):
     if panel:fade(panel,lambda:panel.setGraphicsEffect(None))
+
+from PySide6.QtGui import QRadialGradient,QLinearGradient,QPainterPath
+from PySide6.QtCore import QPointF
+
+class GlassHome(QWidget):
+    def __init__(self,tab):
+        super().__init__(tab)
+        self.setAttribute(Qt.WA_OpaquePaintEvent)
+        self.brushes=None
+
+    def backdrop(self,dark):
+        sky=QLinearGradient(0,0,1,1)
+        for t,color in zip((0,.48,1),("#101831","#171731","#101f34") if dark else ("#e0eafe","#f6f5ff","#dff4ff")):
+            sky.setColorAt(t,QColor(color))
+        layers=[]
+        for x,y,r,color in [(.09,.12,.58,"#5365ed"),(.92,.9,.57,"#168dbb"),(.73,.01,.46,"#9362ec")]:
+            glow=QRadialGradient(QPointF(x,y),r)
+            for stop,a in [(0,91 if dark else 60),(.56,36 if dark else 24),(1,0)]:
+                ink=QColor(color)
+                ink.setAlpha(a)
+                glow.setColorAt(stop,ink)
+            layers.append((QRectF(x-r,y-r,2*r,2*r),glow))
+        return sky,layers
+
+    def paintEvent(self,event):
+        dark=self.parentWidget().browser.network.dark
+        if self.brushes is None or self.last_dark!=dark:
+            self.brushes=self.backdrop(dark)
+            self.last_dark=dark
+        sky,layers=self.brushes
+        p=QPainter(self)
+        try:
+            p.scale(self.width(),self.height())
+            p.fillRect(QRectF(0,0,1,1),sky)
+            for rect,glow in layers:p.fillRect(rect,glow)
+            p.setRenderHint(QPainter.Antialiasing)
+            edge=QPen(QColor(255,255,255,35 if dark else 150))
+            edge.setWidthF(1.0)
+            edge.setCosmetic(True)
+            p.setPen(edge)
+            p.setBrush(QColor(255,255,255,8 if dark else 46))
+            arc=QPainterPath(QPointF(-.05,.72))
+            arc.cubicTo(.26,.26,.68,1.30,1.06,.40)
+            arc.lineTo(1.06,1.1)
+            arc.lineTo(-.05,1.1)
+            arc.closeSubpath()
+            p.drawPath(arc)
+        finally:p.end()
 
 class SearchBar(QLineEdit):
     def focusInEvent(self,event):
@@ -223,6 +271,7 @@ class Tab(QWidget):
         if not self.view:self.create_web()
         self.view.setUrl(url)
     def navigated(self):
+        if self.browser.screen_tab is self:self.browser.exit_screen()
         self.navigation_id+=1
         if self.browser.hints and self.browser.tabs.currentWidget()==self:self.browser.hints.forget()
         self.residency.navigated()
@@ -289,8 +338,8 @@ class Tab(QWidget):
             if self.home:release_home(self)
             return
         if not self.view and self.pending.isEmpty() and not self.home:
-            build_home(self,SearchBar,bool(LANG))
-            reveal(self.home)
+            build_home(self,SearchBar,GlassHome,bool(LANG))
+            reveal(self.logo)
         if not self.view and not self.pending.isEmpty():
             self.setUrl(self.pending)
         if self.view and self.page().lifecycleState()!=QWebEnginePage.LifecycleState.Active:
@@ -519,6 +568,7 @@ class Browser(QMainWindow):
         if root:self.setAttribute(Qt.WA_DeleteOnClose)
         windows.append(self)
         self.find_target=None
+        self.screen_tab=None
         self.private=private
         self._engine=None
         build_chrome(self,Strip,Downloads,bool(LANG))
@@ -535,8 +585,10 @@ class Browser(QMainWindow):
 
     def configure(self):
         dark = self.network.dark
-        self.setStyleSheet(theme(dark))
-        caption(self, dark)
+        if getattr(self,"painted_dark",None)!=dark:
+            self.setStyleSheet(theme(dark))
+            caption(self, dark)
+            self.painted_dark=dark
         paint_toolbar(self,bool(LANG))
         for i in range(self.tabs.count()):
             self.tabs.widget(i).configure(self)
@@ -582,7 +634,65 @@ class Browser(QMainWindow):
     def find_next(self):find_action(self,"next",bool(LANG))
     def find_previous(self):find_action(self,"back",bool(LANG))
     def free_memory(self):sweep_all(self,list(windows),bool(LANG))
-    def selection(self,idx):select_page(self,idx)
+    def selection(self,idx):
+        if self.screen_tab is not None and self.screen_tab!=self.tabs.currentWidget():self.exit_screen()
+        select_page(self,idx)
+
+    def enter_screen(self,tab,message):
+        if self.screen_tab is not None:return
+        self.screen_tab=tab
+        self.screen_maximized=self.isMaximized()
+        if self.hints:self.hints.dismiss()
+        self.end_find()
+        self.hidden_bars=[obj for cls in (QToolBar,QDockWidget,QStatusBar)
+                          for obj in self.findChildren(cls) if obj.parent()==self and obj.isVisible()]
+        for obj in self.hidden_bars:obj.hide()
+        self.showFullScreen()
+        tab.view.setFocus()
+        app.installEventFilter(self)
+        note=self.screen_note=QLabel(tab)
+        note.setObjectName("screenHint")
+        note.setTextFormat(Qt.PlainText)
+        note.setAttribute(Qt.WA_TransparentForMouseEvents)
+        note.setText(message)
+        note.adjustSize()
+        note.move(max(0,(tab.width()-note.width())//2),24)
+        note.show()
+        note.raise_()
+        timer=QTimer(note)
+        timer.setSingleShot(True)
+        timer.timeout.connect(note.hide)
+        timer.start(2900)
+
+    def restore_screen(self,tab):
+        if self.screen_tab is not tab:return
+        self.screen_tab=None
+        app.removeEventFilter(self)
+        if isValid(self.screen_note):
+            self.screen_note.hide()
+            self.screen_note.deleteLater()
+        for obj in self.hidden_bars:
+            if isValid(obj):obj.show()
+        self.hidden_bars=[]
+        if self.screen_maximized:self.showMaximized()
+        else:self.showNormal()
+
+    def exit_screen(self):
+        tab=self.screen_tab
+        if tab is None:return
+        self.restore_screen(tab)
+        if isValid(tab) and tab.view and isValid(tab.view):
+            tab.page().triggerAction(QWebEnginePage.WebAction.ExitFullScreen)
+
+    def eventFilter(self,obj,event):
+        if getattr(self,"screen_tab",None) is not None and event.type() in (QEvent.ShortcutOverride,QEvent.KeyPress) and self.isActiveWindow():
+            if event.key() in (Qt.Key_Escape,Qt.Key_F11):
+                event.accept()
+                if event.type()==QEvent.KeyPress:self.exit_screen()
+                return True
+            if event.type()==QEvent.KeyPress and event.modifiers() & Qt.ControlModifier and event.key() in (Qt.Key_L,Qt.Key_F,Qt.Key_K):
+                self.exit_screen()
+        return False
     def conserve(self):
         if self.network.delay:reclaim(self,False)
 
@@ -643,6 +753,7 @@ class Browser(QMainWindow):
         clear_data(self,self,"history",bool(LANG))
 
     def closeEvent(self, event):
+        self.exit_screen()
         urls = [self.tabs.widget(i).url().toString() for i in range(self.tabs.count())]
         if self in windows:windows.remove(self)
         if not windows:self.save(self.data.remember, urls if self.network.values["history"] else [])

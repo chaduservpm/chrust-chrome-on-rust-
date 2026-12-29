@@ -140,38 +140,33 @@ pub fn fullscreen_request(
     let owner = tab.getattr("browser")?;
     if !request.call_method0("toggleOn")?.is_truthy()? {
         request.call_method0("accept")?;
-        owner.call_method0("showNormal")?;
+        owner.call_method1("restore_screen", (tab,))?;
         return Ok(());
     }
-    let Some(site) = address(&request.call_method0("origin")?)? else {
-        request.call_method0("reject")?;
-        return Ok(());
-    };
-    let epoch = tab.getattr("navigation_id")?.extract::<u64>()?;
-    let body = if en {
-        format!("{site}\n\nEnter full screen? Press Esc to exit.")
-    } else {
-        format!("{site}\n\nОткрыть на весь экран? Для выхода нажмите Esc.")
-    };
-    if eligible(tab, &site)?
-        && question(
-            &owner,
-            "chrust",
-            &body,
-            if en {
-                "Full screen"
+    // Chromium checks user activation and the embedding frame's fullscreen
+    // policy. An embedded player may have a different origin from its host.
+    let origin = address(&request.call_method0("origin")?)?;
+    let top = address(&tab.call_method0("url")?)?;
+    let foreground = owner.call_method0("isActiveWindow")?.is_truthy()?
+        && owner
+            .getattr("tabs")?
+            .call_method0("currentWidget")?
+            .is(tab)
+        && tab.call_method0("isVisible")?.is_truthy()?;
+    if let (Some(site), Some(host)) = (origin, top) {
+        if foreground
+            && (site == host || (site.starts_with("https://") && host.starts_with("https://")))
+        {
+            let label = if en {
+                "Esc to exit full screen"
             } else {
-                "На весь экран"
-            },
-            if en { "Cancel" } else { "Отмена" },
-        )?
-        && epoch == tab.getattr("navigation_id")?.extract::<u64>()?
-        && eligible(tab, &site)?
-    {
-        request.call_method0("accept")?;
-        owner.call_method0("showFullScreen")?;
-    } else {
-        request.call_method0("reject")?;
+                "Esc — выйти из полноэкранного режима"
+            };
+            request.call_method0("accept")?;
+            owner.call_method1("enter_screen", (tab, format!("{site}   ·   {label}")))?;
+            return Ok(());
+        }
     }
+    request.call_method0("reject")?;
     Ok(())
 }

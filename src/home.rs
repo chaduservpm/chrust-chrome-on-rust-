@@ -23,13 +23,14 @@ pub fn release_home(tab: &Bound<'_, PyAny>) -> PyResult<()> {
 pub fn build_home(
     tab: &Bound<'_, PyAny>,
     search_type: &Bound<'_, PyAny>,
+    home_type: &Bound<'_, PyAny>,
     en: bool,
 ) -> PyResult<()> {
     let py = tab.py();
     let widgets = py.import("PySide6.QtWidgets")?;
     let qt = py.import("PySide6.QtCore")?.getattr("Qt")?;
     let center = qt.getattr("AlignCenter")?;
-    let home = widgets.getattr("QWidget")?.call1((tab,))?;
+    let home = home_type.call1((tab,))?;
     home.call_method1("setObjectName", ("home",))?;
     tab.setattr("home", &home)?;
     tab.getattr("stack")?.call_method1("addWidget", (&home,))?;

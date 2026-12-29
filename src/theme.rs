@@ -12,6 +12,28 @@ pub fn theme(dark: bool) -> String {
             "#d9e3ff", "#58658c", "#e4e9ff",
         )
     };
+    let (sheen, glass, rim, edge, highlight, tint) = if dark {
+        (
+            "rgba(166,189,255,56)",
+            "rgba(35,45,79,192)",
+            "rgba(214,231,255,118)",
+            "rgba(182,204,255,43)",
+            "#424974",
+            "#222945",
+        )
+    } else {
+        (
+            "rgba(255,255,255,246)",
+            "rgba(255,255,255,135)",
+            "rgba(255,255,255,254)",
+            "rgba(99,125,179,62)",
+            "#ffffff",
+            "#e5ebfc",
+        )
+    };
+    let lens = format!(
+        "qlineargradient(x1:0,y1:0,x2:0.14,y2:1,stop:0 {sheen},stop:0.52 {glass},stop:1 {sheen})"
+    );
     let chrome_field = if dark { "#20263c" } else { "#ffffff" };
     format!(
         r##"
@@ -21,7 +43,7 @@ pub fn theme(dark: bool) -> String {
     QTabBar::close-button:hover {{background:{hover};border-radius:8px}}
     QMainWindow, QDialog, QWidget#home, QMenu, QAbstractItemView, QDockWidget {{
         background:{bg}; color:{fg}; font-size:14px; }}
-    QWidget#home {{background:qradialgradient(cx:0.5,cy:0.42,radius:0.65,fx:0.5,fy:0.42,stop:0 {halo},stop:0.88 {chrome},stop:1 {chrome})}}
+
     QWidget#networkError {{background:{bg};}} QLabel#errorTitle {{color:{fg};font-size:24px;font-weight:600;}}
     QLabel, QCheckBox, QGroupBox {{ color:{fg}; font-size:14px; }}
     QToolBar QPushButton#vpnChip {{background:{field};font-size:12px;font-weight:600;color:{accent};padding:0 6px;border-radius:16px}}
@@ -118,6 +140,26 @@ pub fn theme(dark: bool) -> String {
     QLineEdit#search {{background:{surface};padding:15px 26px;border-radius:28px;border:2px solid {line};}}
     QLineEdit#search:focus {{border:2px solid {accent};}}
     QLineEdit#search:hover {{border-color:{accent};}}
+    QLabel#screenHint {{background:rgba(14,19,37,220);border:1px solid rgba(255,255,255,65);border-radius:18px;color:white;font-size:14px;padding:10px 19px;}}
+    QToolBar#strip {{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 {tint},stop:.53 {chrome},stop:1 {tint});}}
+    #strip QTabBar {{background:transparent;}}
+    #strip QTabBar::tab:selected, QListWidget#rail::item:selected {{
+        background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {highlight},stop:1 {tint});
+        border:1px solid {edge};border-top-color:{rim};border-bottom-color:{accent};}}
+    QToolBar QLineEdit, QToolBar QPushButton#vpnChip, #strip QPushButton#findTab, QPushButton#utility {{
+        background:{lens};border:1px solid {edge};border-top-color:{rim};}}
+    QToolBar QLineEdit:focus {{border:1px solid {accent};background:{surface};}}
+    QToolBar QPushButton#vpnChip:hover,#strip QPushButton#findTab:hover,QPushButton#utility:hover {{background:{hover};border-color:{accent};}}
+    QLineEdit#search {{background:{lens};border:1px solid {edge};border-top-color:{rim};border-left-color:{rim};padding:16px 27px;border-radius:28px;}}
+    QLineEdit#search:hover {{border-color:{accent};}}
+    QLineEdit#search:focus {{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 {surface},stop:1 {tint});border:1px solid {accent};}}
+    QToolButton#siteTile,QToolButton#addSite {{background:{lens};border:1px solid {edge};border-top-color:{rim};border-left-color:{rim};border-radius:21px;}}
+    QToolButton#siteTile:hover,QToolButton#addSite:hover {{background:{sheen};border-color:{accent};}}
+    QToolButton#siteTile:pressed,QToolButton#addSite:pressed {{background:{active};}}
+    QDialog#settings,QDialog#switcher,QDialog#vault {{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 {tint},stop:.56 {chrome},stop:1 {halo});}}
+    QWidget#settingsPage,QListWidget#matches::item {{background:{lens};border:1px solid {edge};border-top-color:{rim};}}
+    QListWidget#matches::item:hover {{background:{hover};}}
+    QListWidget#matches::item:selected {{background:{active};border-color:{accent};}}
     "##
     )
 }
